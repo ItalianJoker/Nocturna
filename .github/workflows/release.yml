@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git tag to build and publish (e.g. v1.1.0). Use when the tag already exists and no force-push is wanted.'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          TAG="${TAG#refs/tags/}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$ ]]; then
+            echo "Refusing tag that does not look like a version: $TAG" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing Nocturna $TAG"
+
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+            artifact_glob: '*.AppImage'
+          - os: windows-latest
+            target: win
+            artifact_glob: '*windows-portable.exe *-win-*.zip'
+          - os: macos-latest
+            target: mac
+            # Prefer zip only; dir target also runs but is not uploaded.
+            artifact_glob: '*-mac-*.zip'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux packaging deps
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfuse2
+
+      - name: Install workspace deps
+        run: npm ci
+
+      - name: Prepare Host embed
+        run: npm run dist:host:prepare
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build Host (${{ matrix.target }})
+        run: npm run dist:host:${{ matrix.target }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # Skip macOS notarization / identity; host/package.json already sets identity: null.
+          APPLE_ID: ''
+          APPLE_APP_SPECIFIC_PASSWORD: ''
+          APPLE_TEAM_ID: ''
+
+      - name: Stage release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p staged
+          shopt -s nullglob
+          cd host/dist
+          for pattern in ${{ matrix.artifact_glob }}; do
+            for f in $pattern; do
+              # Skip electron-builder helpers / blockmaps / unpacked trees.
+              case "$f" in
+                *.blockmap|*.yml|*.yaml|*unpacked*|*builder-effective-config*) continue ;;
+              esac
+              cp -v "$f" ../../staged/
+            done
+          done
+          cd ../..
+          count=$(find staged -type f | wc -l | tr -d ' ')
+          echo "Staged $count artifact(s) for ${{ matrix.target }}"
+          ls -lah staged
+          if [ "$count" -lt 1 ]; then
+            echo "No artifacts matched for ${{ matrix.target }}" >&2
+            ls -lah host/dist || true
+            exit 1
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nocturna-host-${{ matrix.target }}
+          path: staged/*
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Checkout the workflow commit (not the historical tag) so scripts/ exists when
+      # re-publishing an older tag via workflow_dispatch (e.g. v1.1.0 after this lands).
+      - name: Checkout workflow commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download all Host artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nocturna-host-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Checksums + release notes from tag CHANGELOG
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.resolve.outputs.tag }}'
+          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" --force
+          git show "${TAG}:CHANGELOG.md" > CHANGELOG.md
+          ls -lah release-assets
+          (
+            cd release-assets
+            # Exclude prior checksum file if re-downloaded somehow; hash only binaries.
+            rm -f SHA256SUMS.txt
+            sha256sum -- * | sort -k2 > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+          node scripts/changelog-release-notes.mjs "$TAG" > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: Nocturna ${{ needs.resolve.outputs.tag }}
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          make_latest: true
+          # Soft overwrite: replace same-named assets if the release already exists.
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

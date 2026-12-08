@@ -121,6 +121,18 @@ npm run dist:host:mac     # .zip (.app, unsigned when cross-built)
 
 Or download the same artifacts from the [GitHub Release `v1.1.0`](https://github.com/ItalianJoker/Nocturna/releases/tag/v1.1.0).
 
+#### Publishing a GitHub Release (Actions)
+
+Pushing a version tag (`v*`) runs [`.github/workflows/release.yml`](./.github/workflows/release.yml): it builds portable Host artifacts (Linux AppImage, Windows portable/zip, macOS zip), writes `SHA256SUMS.txt`, and creates or **updates** the GitHub Release for that tag (existing assets with the same name are overwritten).
+
+```bash
+# After merging version bumps to main:
+git tag -a v1.2.0 -m "Nocturna v1.2.0"
+git push origin v1.2.0
+```
+
+If the tag **already exists** but the release is missing or incomplete (e.g. `v1.1.0`), do **not** force-push: open **Actions → Release → Run workflow**, set the tag input to `v1.1.0`, and run it from `main` (after this workflow has landed).
+
 Host console: set **port** + optional **advertise override**, then Apply & restart. Only LAN URLs are listed for players; “Open on Host computer” may use loopback on the Host PC only.
 
 #### macOS — app non verificata / unsigned build (Gatekeeper)
