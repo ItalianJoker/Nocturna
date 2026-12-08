@@ -28,6 +28,9 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 - i18n for server errors (stable error codes), catalog night prompts, inspection results, ending summary and the error screen; catalog role names follow each viewer's language unless the Host edited them.
 - Server test suite (FSM unit tests + Socket.io integration fuzzing); `npm test` runs shared + server. GitHub Actions CI (typecheck, test, build).
 
+### Security
+- `npm audit --omit=dev`: 11 → 0 advisories (`npm audit fix`, `@fastify/static` 8 → 11, `ws` override `^8.23.1` for `socket.io-client`). SPA, assets and client-route fallback verified with the new `@fastify/static`.
+
 ### Breaking Changes
 - Socket acks return error **codes** in `error` (e.g. `roomNotFound`) instead of Italian sentences; clients render them via `errors.<code>`.
 - `RoomSettings.allowLateJoin` removed (late joiners are always queued).
