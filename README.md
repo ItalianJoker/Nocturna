@@ -102,9 +102,11 @@ docker compose up --build
 NOCTURNA_PORT=8080 ADVERTISE_HOST=192.168.1.20 docker compose up --build
 ```
 
+> **Docker QR:** inside the default bridge network the container only sees its own `172.x` address, which phones cannot reach. Always pass the Host machine's LAN IP as `ADVERTISE_HOST` (compose forwards it to the container). The server logs a warning and the lobby shows one when it runs in a container without it. On **Linux** you can instead enable `network_mode: host` in `docker-compose.yml` (and drop `ports:`) so the real LAN IP is detected automatically.
+
 ```bash
 docker build -t nocturna .
-docker run --rm -p 3001:3001 -e HOST=0.0.0.0 -e PORT=3001 nocturna
+docker run --rm -p 3001:3001 -e HOST=0.0.0.0 -e PORT=3001 -e ADVERTISE_HOST=192.168.1.20 nocturna
 ```
 
 ### 2) Portable Host (Windows / Linux AppImage / macOS)
@@ -181,17 +183,28 @@ nocturna/
 ```
 
 ### RoomSettings (Host-configurable, server-authoritative)
-- `moderatorMode`, `hapticPolicy`, `ambientAudioEnabled`, `allowLateJoin`
+- `moderatorMode`, `hapticPolicy`, `ambientAudioEnabled`
 - `voteVisibility`, `tieBreakPolicy`
 - `discussionDurationMs`, `tribunalDurationMs`, `defaultNightTurnDurationMs`
 - `dawnDurationMs`, `ballotRevealDurationMs`, `assistedTimerMultiplier`
 - `roomName` + full role deck / wake schedule editor
 
+Late joiners: entering the PIN after the deal always puts the player in a **queue** — no role, no vote, cannot be targeted, excluded from win math — until the Host starts a rematch. (The former `allowLateJoin` setting is gone.)
+
+### Win rules (team affiliation)
+- Every role wins with a team: **Villaggio** or **Ombre** (`RoleDefinition.winsWith`, “Vince con”), otherwise derived from `faction`. NEUTRAL / SOLO roles without `winsWith` are independent.
+- When a team wins, **every member wins, fallen ones included**.
+- Villaggio wins when no Ombre are alive; Ombre win when alive Ombre ≥ everyone else alive.
+- Independents never block or steal a team win: `LAST_SURVIVOR` wins only as the sole survivor; `CUSTOM_SURVIVE` co-wins when alive at the end.
+- Deal guards: at least 4 non-Master players, at least one Ombra, Ombre a strict minority; over-counted decks are trimmed per team (never to zero Ombre).
+
 ### LAN URL selection
-1. `ADVERTISE_HOST` / `ADVERTISE_BASE` / Host UI override (if non-loopback)
-2. Else first private IPv4 (10/8, 172.16–31, 192.168/16, then 169.254/16)
-3. Else other non-internal IPv4
+1. `ADVERTISE_HOST` / `ADVERTISE_BASE` / Host UI override (if non-loopback; empty values are ignored)
+2. Else NICs ranked by name: real Wi‑Fi / Ethernet first; WSL / Hyper-V `vEthernet`, Docker, VirtualBox, VMware, VPN tunnels last
+3. Within a rank: RFC1918 private first, then link-local 169.254/16, then other non-internal IPv4
 4. Else `advertiseBase: null` + error (no QR)
+
+The lobby shows every LAN URL in a picker when the Host has more than one.
 
 ---
 

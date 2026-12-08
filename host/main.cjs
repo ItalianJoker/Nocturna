@@ -67,16 +67,44 @@ function pushChildLog(line) {
   }
 }
 
+// Mirrors rankLanAddresses in packages/shared/src/lanAdvertise.ts (this file is CJS).
+const VIRTUAL_NIC =
+  /(vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|vbox|virtualbox|vmnet|vmware|utun|tun\d|tap\d|tailscale|zerotier|^zt|wireguard|^wg\d|nordlynx|^ham)/i;
+const PHYSICAL_NIC = /^(en|eth|wl|wlan|wi-?fi|ethernet|wlp|enp|eno)/i;
+
+function isRfc1918(ip) {
+  const m = /^(\d+)\.(\d+)\./.exec(ip);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+/** Non-internal IPv4, real Wi-Fi / Ethernet first, virtual adapters last. */
 function collectLanIps() {
-  const ips = [];
+  const entries = [];
   const nets = os.networkInterfaces();
-  for (const entries of Object.values(nets)) {
-    if (!entries) continue;
-    for (const netInfo of entries) {
-      if (netInfo.family === 'IPv4' && !netInfo.internal) ips.push(netInfo.address);
+  for (const [name, list] of Object.entries(nets)) {
+    if (!list) continue;
+    for (const netInfo of list) {
+      if (netInfo.family === 'IPv4' && !netInfo.internal) {
+        entries.push({ name, address: netInfo.address });
+      }
     }
   }
-  return ips;
+  const score = ({ name, address }) => {
+    let s = 0;
+    if (VIRTUAL_NIC.test(name)) s += 100;
+    if (address.startsWith('169.254.')) s += 50;
+    else if (!isRfc1918(address)) s += 20;
+    if (PHYSICAL_NIC.test(name)) s -= 10;
+    return s;
+  };
+  return entries
+    .map((e, i) => ({ e, i, s: score(e) }))
+    .sort((a, b) => a.s - b.s || a.i - b.i)
+    .map(({ e }) => e.address)
+    .filter((ip, i, all) => all.indexOf(ip) === i && !isLoopbackHost(ip));
 }
 
 function isLoopbackHost(host) {
@@ -128,22 +156,8 @@ function buildAdvertise(port, advertiseHost) {
       };
     }
   }
-  // Prefer private LAN when available (align with shared lanAdvertise intent).
-  const preferred =
-    lanIps.find((ip) => {
-      const m = /^(\d+)\.(\d+)\./.exec(ip);
-      if (!m) return false;
-      const a = Number(m[1]);
-      const b = Number(m[2]);
-      return (
-        a === 10 ||
-        (a === 192 && b === 168) ||
-        (a === 172 && b >= 16 && b <= 31) ||
-        (a === 169 && b === 254)
-      );
-    }) ||
-    lanIps[0] ||
-    null;
+  // collectLanIps() already ranks the real Wi-Fi / Ethernet NIC first.
+  const preferred = lanIps[0] || null;
   return {
     lanIps,
     advertiseBase: preferred ? `http://${preferred}:${port}` : null,
