@@ -1,6 +1,6 @@
 {
   "name": "nocturna-host",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Nocturna portable Host — bundles Node server + SPA for LAN play",
   "main": "main.cjs",

@@ -7,6 +7,8 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-08
+
 ### Fixed
 - **Server crash on malformed socket payloads (C1):** every handler now runs in an error-isolated wrapper with payload shape guards; phase timers are isolated too. A bad event answers `{ ok: false, error: 'invalidPayload' }` instead of killing every room.
 - **Tribunal vote tampering (H2):** votes are only accepted while the TRIBUNAL is open; the tally runs once per ballot.

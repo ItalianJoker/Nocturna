@@ -119,17 +119,17 @@ npm run dist:host:win     # portable .exe + zip
 npm run dist:host:mac     # .zip (.app, unsigned when cross-built)
 ```
 
-Or download the same artifacts from the [GitHub Release `v1.0.0`](https://github.com/ItalianJoker/Nocturna/releases/tag/v1.0.0).
+Or download the same artifacts from the [GitHub Release `v1.1.0`](https://github.com/ItalianJoker/Nocturna/releases/tag/v1.1.0).
 
 Host console: set **port** + optional **advertise override**, then Apply & restart. Only LAN URLs are listed for players; “Open on Host computer” may use loopback on the Host PC only.
 
 #### macOS — app non verificata / unsigned build (Gatekeeper)
 
-Il zip Release (`Nocturna-1.0.0-mac-x64.zip`) contiene un `.app` **non firmato e non notarizzato** (build cross-compilata su Linux). Gatekeeper lo blocca di default. Limite attuale: artifact **x64 only** — su Apple Silicon serve Rosetta 2 (o una rebuild locale `--arm64`).
+Il zip Release (`Nocturna-1.1.0-mac-x64.zip`) contiene un `.app` **non firmato e non notarizzato** (build cross-compilata su Linux). Gatekeeper lo blocca di default. Limite attuale: artifact **x64 only** — su Apple Silicon serve Rosetta 2 (o una rebuild locale `--arm64`).
 
 **IT — passi consigliati**
 
-1. Scarica `Nocturna-1.0.0-mac-x64.zip` dalla Release e decomprimilo (Ottieni `Nocturna.app`).
+1. Scarica `Nocturna-1.1.0-mac-x64.zip` dalla Release e decomprimilo (Ottieni `Nocturna.app`).
 2. (Consigliato) togli la quarantine da Terminale, nella cartella dell’app:
    ```bash
    xattr -dr com.apple.quarantine /percorso/a/Nocturna.app
@@ -141,7 +141,7 @@ Il zip Release (`Nocturna-1.0.0-mac-x64.zip`) contiene un `.app` **non firmato e
 
 **EN — recommended steps**
 
-1. Download `Nocturna-1.0.0-mac-x64.zip` from the Release and unzip (`Nocturna.app`).
+1. Download `Nocturna-1.1.0-mac-x64.zip` from the Release and unzip (`Nocturna.app`).
 2. (Recommended) clear quarantine in Terminal from the app’s folder:
    ```bash
    xattr -dr com.apple.quarantine /path/to/Nocturna.app

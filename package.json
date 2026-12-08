@@ -1,6 +1,6 @@
 {
   "name": "nocturna",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Nocturna — Chi dorme non sopravvive. Social deduction webapp.",
   "workspaces": [
