@@ -176,15 +176,17 @@ export function resolveNightActions(
           const targetRole = target.roleId
             ? roleMap.get(target.roleId)
             : undefined;
-          const revealed =
-            actorRole?.inspectReveals === 'ROLE'
-              ? (targetRole?.name ?? 'Ruolo sconosciuto')
-              : factionLabel(targetRole?.faction ?? null);
+          const revealsRole = actorRole?.inspectReveals === 'ROLE';
+          const revealed = revealsRole
+            ? (targetRole?.name ?? 'Ruolo sconosciuto')
+            : factionLabel(targetRole?.faction ?? null);
 
           investigationResults.push({
             actorPlayerId: action.actorPlayerId,
             targetPlayerId: target.id,
             revealed,
+            revealedFaction: revealsRole ? null : (targetRole?.faction ?? null),
+            revealedRoleId: revealsRole ? (targetRole?.id ?? null) : null,
           });
           logs.push({
             actionId: action.id,

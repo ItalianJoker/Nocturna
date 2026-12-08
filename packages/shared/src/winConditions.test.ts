@@ -92,32 +92,162 @@ describe('evaluateWinConditions', () => {
     assert.equal(result.winningFaction, 'NONE');
   });
 
-  it('sole LAST_SURVIVOR with no impostors yields VILLAGE terminal (priority order)', () => {
-    // Documented priority: IMPOSTORS===0 → VILLAGE before LAST_SURVIVOR branch.
-    // LAST_SURVIVOR remains exported for future decks; see watchlist.
-    const soloRole: RoleDefinition = {
-      id: 'errante',
-      name: 'Errante',
-      faction: 'SOLO',
-      description: 'Solo',
+  it('sole LAST_SURVIVOR wins alone', () => {
+    const players = [
+      makePlayer({ id: 'solo', displayName: 'Solo', roleId: 'vagabondo' }),
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino', isAlive: false }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, deck);
+    assert.equal(result.terminal, true);
+    assert.equal(result.winningFaction, 'SOLO');
+    assert.deepEqual(result.winningPlayerIds, ['solo']);
+  });
+
+  it('a living solo neither blocks nor steals the Village win', () => {
+    const players = [
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'solo', displayName: 'Solo', roleId: 'vagabondo' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, deck);
+    assert.equal(result.winningFaction, 'VILLAGE');
+    assert.deepEqual(result.winningPlayerIds, ['v']);
+  });
+
+  it('a living solo counts against Ombre parity like any non-Ombra', () => {
+    const players = [
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'solo', displayName: 'Solo', roleId: 'vagabondo' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra' }),
+    ];
+    assert.equal(evaluateWinConditions(players, deck).terminal, false);
+  });
+
+  it('fallen team members win with their team (faction affiliation)', () => {
+    const players = [
+      makePlayer({ id: 'seer', displayName: 'Seer', roleId: 'oracolo', isAlive: false }),
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+      makePlayer({ id: 'sim', displayName: 'Sim', roleId: 'simulacro', isAlive: false }),
+    ];
+    const village = evaluateWinConditions(players, deck);
+    assert.equal(village.winningFaction, 'VILLAGE');
+    assert.deepEqual(village.winningPlayerIds.sort(), ['seer', 'v']);
+
+    const shadowsWin = [
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra' }),
+      makePlayer({ id: 'sim', displayName: 'Sim', roleId: 'simulacro', isAlive: false }),
+    ];
+    const shadows = evaluateWinConditions(shadowsWin, deck);
+    assert.equal(shadows.winningFaction, 'IMPOSTORS');
+    assert.deepEqual(shadows.winningPlayerIds.sort(), ['o', 'sim']);
+  });
+
+  it('a custom role with "Vince con: Ombre" wins with the Ombre and counts on their side', () => {
+    const mole: RoleDefinition = {
+      id: 'custom_mole',
+      name: 'Talpa',
+      faction: 'NEUTRAL',
+      winsWith: 'IMPOSTORS',
+      description: '',
       colorHex: '#ccc',
       iconName: 'Moon',
-      winCondition: 'LAST_SURVIVOR',
+      winCondition: 'EQUAL_OR_GREATER_THAN_VILLAGERS',
       count: 1,
       wakeSchedule: {
-        frequency: 'ON_TRIGGER',
+        frequency: 'EVERY_NIGHT',
         priority: 99,
         actionType: 'NONE',
-        timeMaskingDuration: 1_000,
+        timeMaskingDuration: 0,
       },
     };
-    const roles = [...deck, soloRole];
+    const roles = [...deck, mole];
     const players = [
-      makePlayer({ id: 'solo', displayName: 'Solo', roleId: 'errante' }),
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'mole', displayName: 'Mole', roleId: 'custom_mole' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
     ];
     const result = evaluateWinConditions(players, roles);
-    assert.equal(result.terminal, true);
+    assert.equal(result.winningFaction, 'IMPOSTORS');
+    assert.deepEqual(result.winningPlayerIds.sort(), ['mole', 'o']);
+  });
+
+  it('a custom role with "Vince con: Villaggio" wins with the Village', () => {
+    const lantern: RoleDefinition = {
+      id: 'custom_lantern',
+      name: 'Lanterna',
+      faction: 'NEUTRAL',
+      winsWith: 'VILLAGE',
+      description: '',
+      colorHex: '#ccc',
+      iconName: 'Moon',
+      winCondition: 'ELIMINATE_ALL_IMPOSTORS',
+      count: 1,
+      wakeSchedule: {
+        frequency: 'EVERY_NIGHT',
+        priority: 99,
+        actionType: 'NONE',
+        timeMaskingDuration: 0,
+      },
+    };
+    const players = [
+      makePlayer({ id: 'l', displayName: 'L', roleId: 'custom_lantern' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, [...deck, lantern]);
     assert.equal(result.winningFaction, 'VILLAGE');
+    assert.deepEqual(result.winningPlayerIds, ['l']);
+  });
+
+  it('CUSTOM_SURVIVE independents co-win when alive at a terminal state', () => {
+    const survivor: RoleDefinition = {
+      id: 'custom_survivor',
+      name: 'Superstite',
+      faction: 'NEUTRAL',
+      description: '',
+      colorHex: '#ccc',
+      iconName: 'Moon',
+      winCondition: 'CUSTOM_SURVIVE',
+      count: 1,
+      wakeSchedule: {
+        frequency: 'EVERY_NIGHT',
+        priority: 99,
+        actionType: 'NONE',
+        timeMaskingDuration: 0,
+      },
+    };
+    const players = [
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 's', displayName: 'S', roleId: 'custom_survivor' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, [...deck, survivor]);
+    assert.equal(result.winningFaction, 'VILLAGE');
+    assert.deepEqual(result.winningPlayerIds.sort(), ['s', 'v']);
+  });
+
+  it('queued players are ignored by win math', () => {
+    const players = [
+      makePlayer({ id: 'v', displayName: 'V', roleId: 'cittadino' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+      makePlayer({ id: 'q', displayName: 'Q', isQueued: true, isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, deck);
+    assert.equal(result.winningFaction, 'VILLAGE');
+    assert.deepEqual(result.winningPlayerIds, ['v']);
+  });
+
+  it('two lone survivors with no team left end in a draw', () => {
+    const players = [
+      makePlayer({ id: 'a', displayName: 'A', roleId: 'vagabondo' }),
+      makePlayer({ id: 'b', displayName: 'B', roleId: 'crocevia' }),
+      makePlayer({ id: 'o', displayName: 'O', roleId: 'ombra', isAlive: false }),
+    ];
+    const result = evaluateWinConditions(players, deck);
+    assert.equal(result.terminal, true);
+    assert.equal(result.winningFaction, 'NONE');
   });
 
   it('non-terminal while both factions still balanced', () => {
