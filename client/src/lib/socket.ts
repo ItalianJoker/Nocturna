@@ -14,6 +14,7 @@ import type {
 import { useAppStore } from '../store/appStore';
 import { playAmbient, stopAmbient } from '../lib/audio';
 import { vibrateUniversal } from '../lib/haptics';
+import { errorText } from './errors';
 
 export type NocturnaSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -46,8 +47,11 @@ export function getSocket(): NocturnaSocket {
             // Stale session — clear so the user can rejoin cleanly.
             store().setToast({
               level: 'warn',
-              message: res?.error ?? 'Sessione scaduta. Rientra con il PIN.',
+              message: errorText(res?.error ? res : { error: 'invalidSession' }),
             });
+            if (res?.error === 'invalidSession' || res?.error === 'playerNotFound') {
+              store().clearGame();
+            }
           }
         },
       );

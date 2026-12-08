@@ -3,6 +3,7 @@
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import i18n from '../i18n';
 
 interface Props {
   children: ReactNode;
@@ -29,12 +30,10 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="page-shell gap-4">
           <p className="fluid-label text-rose-400">Nocturna</p>
           <h1 className="font-display fluid-h2 text-[var(--nocturna-paper)]">
-            Something went wrong
+            {i18n.t('errorBoundary.title')}
           </h1>
           <p className="fluid-body text-stone-400">
-            The lobby UI crashed. Reload the page or reopen the room. If this
-            keeps happening after editing the deck, update to the latest Host
-            build.
+            {i18n.t('errorBoundary.body')}
           </p>
           <pre className="overflow-auto rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-rose-200">
             {this.state.error.message}
@@ -44,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
             className="btn-primary max-w-xs"
             onClick={() => window.location.reload()}
           >
-            Reload
+            {i18n.t('errorBoundary.reload')}
           </button>
         </div>
       );

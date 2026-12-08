@@ -14,6 +14,7 @@ import { RoleReveal } from './components/RoleReveal';
 import { DayFlow } from './components/DayFlow';
 import { MasterDashboard } from './components/MasterDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { QueuedScreen } from './components/QueuedScreen';
 
 export function App() {
   const view = useAppStore((s) => s.view);
@@ -47,6 +48,12 @@ export function App() {
       view.settings.moderatorMode === 'ASSISTED'
     ) {
       body = <MasterDashboard view={view} />;
+    } else if (
+      !selectIsMasterView(view) &&
+      view.you.isQueued &&
+      view.phase !== 'ENDED'
+    ) {
+      body = <QueuedScreen view={view} />;
     } else if (!selectIsMasterView(view) && view.phase === 'ROLE_REVEAL') {
       body = <RoleReveal view={view} />;
     } else if (!selectIsMasterView(view) && view.phase === 'NIGHT') {

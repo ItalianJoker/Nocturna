@@ -6,14 +6,25 @@ import {
   FastForward,
   Pause,
   Play,
+  RotateCcw,
   SkipForward,
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { MasterGameState } from '@nocturna/shared';
+import type { AckResponse, MasterGameState } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
+import { errorText } from '../lib/errors';
+import { roleText } from '../lib/roleText';
+import { useAppStore } from '../store/appStore';
 import { formatMs, useServerCountdown } from '../hooks/useServerCountdown';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { EndingReveal, endingSummaryText } from './EndingReveal';
+
+function reportAck(res: AckResponse | undefined) {
+  if (!res?.ok) {
+    useAppStore.getState().setToast({ level: 'error', message: errorText(res) });
+  }
+}
 
 interface MasterDashboardProps {
   view: MasterGameState;
@@ -23,17 +34,59 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
   const { t } = useTranslation();
   const remaining = useServerCountdown(view.phaseEndsAt, view.serverNow);
   const turn = view.nightQueue[view.currentTurnIndex];
+  const me = view.masterRoster.find((p) => p.isMaster);
+  const nameOf = (id: string | null) =>
+    id ? (view.masterRoster.find((p) => p.id === id)?.displayName ?? id) : '';
+  const roleNameOf = (roleId: string) => {
+    const role = view.roleDeck.find((r) => r.id === roleId);
+    return roleText(t, roleId, 'name', role?.name ?? roleId);
+  };
 
   const emit = {
-    advance: () => getSocket().emit('master:forceAdvance', {}),
+    advance: () => getSocket().emit('master:forceAdvance', {}, reportAck),
     pause: (paused: boolean) =>
-      getSocket().emit('master:setPaused', { paused }),
+      getSocket().emit('master:setPaused', { paused }, reportAck),
     cancel: (actionId: string) =>
-      getSocket().emit('master:cancelAction', { actionId }),
+      getSocket().emit('master:cancelAction', { actionId }, reportAck),
     phase: (phase: 'DISCUSSION' | 'TRIBUNAL' | 'NIGHT') =>
-      getSocket().emit('master:setPhase', { phase }),
-    beginNight: () => getSocket().emit('game:beginNight', {}),
+      getSocket().emit('master:setPhase', { phase }, reportAck),
+    beginNight: () => getSocket().emit('game:beginNight', {}, reportAck),
+    rematch: () => getSocket().emit('game:rematch', {}, reportAck),
   };
+
+  if (view.phase === 'ENDED') {
+    return (
+      <div className="page-shell page-shell--master gap-4">
+        <header className="animate-rise shrink-0">
+          <div className="flex items-start justify-between gap-2">
+            <p className="fluid-label text-[var(--nocturna-crimson-hot)]">
+              {t('master.eyebrow')}
+            </p>
+            <LanguageSwitcher />
+          </div>
+          <h1 className="font-display fluid-title mt-1 text-[var(--nocturna-paper)]">
+            {t('master.ended')}
+          </h1>
+          <p className="mt-2 fluid-body text-stone-400" data-testid="master-ending-summary">
+            {endingSummaryText(t, view.ending)}
+          </p>
+        </header>
+        <EndingReveal ending={view.ending} />
+        {me?.isHost ? (
+          <button
+            type="button"
+            className="btn-primary mt-2 max-w-md"
+            data-testid="master-rematch"
+            onClick={emit.rematch}
+          >
+            <RotateCcw className="h-4 w-4" /> {t('master.rematch')}
+          </button>
+        ) : (
+          <p className="fluid-body text-stone-500">{t('master.waitingHostRematch')}</p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="page-shell page-shell--master gap-4">
@@ -71,10 +124,11 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
                   >
                     {p.displayName}
                     {p.isMaster ? ` · ${t('lobby.master')}` : ''}
+                    {p.isQueued ? ` · ${t('master.queued')}` : ''}
                     {!p.isConnected ? ` · ${t('master.offline')}` : ''}
                   </p>
                   <p className="truncate text-xs text-stone-500">
-                    {p.roleName ?? '—'} ·{' '}
+                    {p.roleId ? roleText(t, p.roleId, 'name', p.roleName) : '—'} ·{' '}
                     {p.faction
                       ? t(`factions.${p.faction}`, { defaultValue: p.faction })
                       : '—'}
@@ -114,20 +168,17 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
                     }`}
                   >
                     <p className="font-medium">
-                      {i + 1}. {t('master.call', { role: nightTurn.roleName })}
+                      {i + 1}.{' '}
+                      {t('master.call', {
+                        role: roleText(t, nightTurn.roleId, 'name', nightTurn.roleName),
+                      })}
                     </p>
                     <p className="text-xs text-stone-500 break-words">
                       {t(`roles.actionLabel.${nightTurn.actionType}`, {
                         defaultValue: nightTurn.actionType,
                       })}{' '}
                       ·{' '}
-                      {nightTurn.actorPlayerIds
-                        .map(
-                          (id) =>
-                            view.masterRoster.find((p) => p.id === id)
-                              ?.displayName ?? id,
-                        )
-                        .join(', ') || '—'}
+                      {nightTurn.actorPlayerIds.map(nameOf).join(', ') || '—'}
                     </p>
                     {i === view.currentTurnIndex && turn && (
                       <p className="mt-1 text-xs text-[var(--nocturna-amber)]">
@@ -182,8 +233,12 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
                     className="flex min-h-[var(--touch-min)] items-center justify-between gap-2 rounded-lg bg-black/30 px-3 py-2"
                   >
                     <span className="min-w-0 truncate text-stone-300">
-                      {a.actorRoleId} → {a.targetPlayerId ?? '—'}
-                      {a.isNullAction ? ' (null)' : ''}
+                      {roleNameOf(a.actorRoleId)}
+                      {a.actionType !== 'FACTION_VOTE' && a.actorPlayerId
+                        ? ` (${nameOf(a.actorPlayerId)})`
+                        : ''}{' '}
+                      → {a.targetPlayerId ? nameOf(a.targetPlayerId) : t('master.noTarget')}
+                      {a.isNullAction ? ` · ${t('master.nullAction')}` : ''}
                     </span>
                     <button
                       type="button"

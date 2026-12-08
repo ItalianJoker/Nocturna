@@ -29,7 +29,7 @@
     "blurb": "Le regole di Nocturna in parole semplici — per Host e giocatori.",
     "goal": {
       "title": "Obiettivo",
-      "body": "Si gioca in due fazioni principali (più eventuali Solitari / Neutrali).\n\n• Il Villaggio vince quando non resta più nessuna Ombra viva.\n• Le Ombre vincono quando i loro vivi sono tanti quanti (o di più) dei Villici vivi.\n• Un Solitario o Neutrale con obiettivo “ultimo vivo” vince solo se resta l’unico in vita.\n\nTieni la carta ruolo nascosta. Puoi mentire a voce; non far vedere lo schermo del telefono."
+      "body": "Si gioca in due squadre: Villaggio e Ombre (più eventuali ruoli Solitari / Neutrali).\n\n• Il Villaggio vince quando non resta più nessuna Ombra viva.\n• Le Ombre vincono quando i loro vivi sono tanti quanti (o di più) di tutti gli altri vivi.\n• Quando una squadra vince, vincono tutti i suoi membri — anche chi è già caduto. Ogni ruolo vince con la squadra indicata da “Vince con”.\n• Un Solitario con obiettivo “ultimo vivo” vince solo se resta l’unico in vita; non blocca né ruba la vittoria delle squadre.\n\nTieni la carta ruolo nascosta. Puoi mentire a voce; non far vedere lo schermo del telefono."
     },
     "phases": {
       "title": "Fasi",
@@ -88,8 +88,6 @@
     "ballotSec": "Spoglio (secondi)",
     "assistedMult": "Moltiplicatore timer Master",
     "assistedMultHelp": "In modalità Master assistito i timer soft possono durare di più (durata × questo fattore) così il Master ha tempo di narrare. La modalità automatica lo ignora.",
-    "allowLateJoin": "Ingressi tardivi",
-    "allowLateJoinHelp": "Se attivo, si può ancora entrare col PIN dopo l’inizio — si uniscono come spettatori, senza ruolo distribuito.",
     "modeHelp": "Narratore automatico: il server chiama i turni di notte col timer. Master assistito: un Master avanza i turni e vede la God-View.",
     "export": "Esporta",
     "import": "Importa",
@@ -118,7 +116,7 @@
     "customComposition": "{{seats}} copie di ruolo · {{players}} giocatori al tavolo",
     "customCompositionOk": "La composizione combacia col tavolo — pronta per distribuire.",
     "customCompositionShort": "Troppo poche copie per tutti — aggiungi ruoli o alza i conteggi.",
-    "customCompositionOver": "Più copie che giocatori — abbassa qualche conteggio prima di distribuire.",
+    "customCompositionOver": "Più copie che giocatori: alla distribuzione le copie in eccesso vengono scartate in proporzione, tenendo sempre almeno un’Ombra.",
     "customCompositionHelp": "Solo i posti senza Master ricevono un ruolo. L’Host distribuisce tante copie quanti sono i posti in gioco.",
     "customBadge": "personalizzato",
     "customIncrease": "Aggiungi una copia",
@@ -131,7 +129,7 @@
     "customAddMissingPlaceholder": "Scegli un ruolo…",
     "customAddMissingAction": "Aggiungi al mazzo",
     "customRoleTitle": "Crea un ruolo personalizzato",
-    "customRoleHelp": "Nome, fazione, descrizione e basi del risveglio — stessi campi del motore dei ruoli di catalogo. Salvato col mazzo della stanza e incluso in Esporta/Importa.",
+    "customRoleHelp": "Nome, fazione, “Vince con”, descrizione e basi del risveglio — stessi campi del motore dei ruoli di catalogo. Salvato col mazzo della stanza e incluso in Esporta/Importa.",
     "customRoleShow": "Mostra modulo",
     "customRoleHide": "Nascondi modulo",
     "customRoleName": "Nome ruolo",
@@ -140,23 +138,10 @@
     "customRoleIdClash": "Questo ruolo è già nel mazzo — rinomina leggermente e riprova.",
     "customRoleDescription": "Descrizione",
     "customRoleDescriptionPlaceholder": "Cosa fa questo ruolo nella notte…",
-    "customRoleFaction": "Fazione",
-    "customRoleWin": "Come vince",
+    "customRoleFaction": "Fazione (come appare alle indagini)",
     "customRolePriorityHelp": "Numero più basso = svegliato prima nella notte (ordine di chiamata).",
     "customRoleIcon": "Icona",
     "customRoleCreate": "Aggiungi ruolo personalizzato",
-    "winConditionLabel": {
-      "ELIMINATE_ALL_IMPOSTORS": "Vince col Villaggio",
-      "EQUAL_OR_GREATER_THAN_VILLAGERS": "Le Ombre eguagliano o superano il Villaggio",
-      "LAST_SURVIVOR": "Ultimo vivo",
-      "CUSTOM_SURVIVE": "Sopravvivi fino alla fine"
-    },
-    "winConditionHelp": {
-      "ELIMINATE_ALL_IMPOSTORS": "Vince col Villaggio quando cade l’ultima Ombra.",
-      "EQUAL_OR_GREATER_THAN_VILLAGERS": "Vince con le Ombre quando eguagliano o superano i Villici vivi.",
-      "LAST_SURVIVOR": "Vince da solo come ultimo giocatore vivo.",
-      "CUSTOM_SURVIVE": "Vince se è ancora vivo quando scatta la condizione terminale di un’altra fazione."
-    },
     "iconLabel": {
       "Users": "Folla",
       "Shield": "Scudo",
@@ -180,25 +165,95 @@
       "Flame": "Fiamma"
     },
     "recommended": {
-      "table6": { "title": "6 — Notte piccola", "blurb": "1 Ombra · Custode · Oracolo" },
-      "table7": { "title": "7 — Ombre gemelle", "blurb": "2 Ombre entrano" },
-      "table8": { "title": "8 — Villaggio classico", "blurb": "Setup bilanciato" },
-      "table9": { "title": "9 — Eco", "blurb": "Arriva Eco" },
-      "table10": { "title": "10 — Primo scudo", "blurb": "Entra il Baluardo" },
-      "table11": { "title": "11 — Lunavista", "blurb": "Si apre la luna" },
-      "table12": { "title": "12 — Soglia", "blurb": "3 cacciatori · Soglia" },
-      "table13": { "title": "13 — Vagabondo", "blurb": "Solitario al tavolo" },
-      "table14": { "title": "14 — Giudice della Notte", "blurb": "Giudice della Notte" },
-      "table15": { "title": "15 — Simulacro", "blurb": "Alleato nascosto delle Ombre" },
-      "table16": { "title": "16 — Mannaia", "blurb": "Mannaia del Villaggio" },
-      "table17": { "title": "17 — Corvo", "blurb": "Il Corvo sussurra" },
-      "table18": { "title": "18 — Legami", "blurb": "Coppia di Legame" },
-      "table19": { "title": "19 — Crepuscolo", "blurb": "Doppio volto" },
-      "table20": { "title": "20 — Artiglio", "blurb": "Artiglio nelle notti pari" },
-      "table21": { "title": "21 — Veglia", "blurb": "La Veglia osserva" },
-      "table22": { "title": "22 — Fiamma fredda", "blurb": "Colpo nella notte 1" },
-      "table23": { "title": "23 — Crocevia", "blurb": "Entra Crocevia" },
-      "table24": { "title": "24 — Notte piena", "blurb": "Invocatore + cast completo" }
+      "table6": {
+        "title": "6 — Notte piccola",
+        "blurb": "1 Ombra · Custode · Oracolo"
+      },
+      "table7": {
+        "title": "7 — Ombre gemelle",
+        "blurb": "2 Ombre entrano"
+      },
+      "table8": {
+        "title": "8 — Villaggio classico",
+        "blurb": "Setup bilanciato"
+      },
+      "table9": {
+        "title": "9 — Eco",
+        "blurb": "Arriva Eco"
+      },
+      "table10": {
+        "title": "10 — Primo scudo",
+        "blurb": "Entra il Baluardo"
+      },
+      "table11": {
+        "title": "11 — Lunavista",
+        "blurb": "Si apre la luna"
+      },
+      "table12": {
+        "title": "12 — Soglia",
+        "blurb": "3 cacciatori · Soglia"
+      },
+      "table13": {
+        "title": "13 — Vagabondo",
+        "blurb": "Solitario al tavolo"
+      },
+      "table14": {
+        "title": "14 — Giudice della Notte",
+        "blurb": "Giudice della Notte"
+      },
+      "table15": {
+        "title": "15 — Simulacro",
+        "blurb": "Alleato nascosto delle Ombre"
+      },
+      "table16": {
+        "title": "16 — Mannaia",
+        "blurb": "Mannaia del Villaggio"
+      },
+      "table17": {
+        "title": "17 — Corvo",
+        "blurb": "Il Corvo sussurra"
+      },
+      "table18": {
+        "title": "18 — Legami",
+        "blurb": "Coppia di Legame"
+      },
+      "table19": {
+        "title": "19 — Crepuscolo",
+        "blurb": "Doppio volto"
+      },
+      "table20": {
+        "title": "20 — Artiglio",
+        "blurb": "Artiglio nelle notti pari"
+      },
+      "table21": {
+        "title": "21 — Veglia",
+        "blurb": "La Veglia osserva"
+      },
+      "table22": {
+        "title": "22 — Fiamma fredda",
+        "blurb": "Colpo nella notte 1"
+      },
+      "table23": {
+        "title": "23 — Crocevia",
+        "blurb": "Entra Crocevia"
+      },
+      "table24": {
+        "title": "24 — Notte piena",
+        "blurb": "Invocatore + cast completo"
+      }
+    },
+    "lateJoinInfo": "Chi entra col PIN a partita iniziata resta in coda e gioca dalla rivincita.",
+    "dealBlockedTitle": "Non si può ancora distribuire",
+    "lanUrlPicker": "Indirizzo nel QR",
+    "lanUrlPickerHelp": "Se il QR non si apre sui telefoni, prova un altro indirizzo: deve essere quello della rete Wi‑Fi a cui sono collegati.",
+    "containerWarning": "Il server gira in un container senza ADVERTISE_HOST: il QR punta a un IP interno che i telefoni non raggiungono. Imposta ADVERTISE_HOST con l’IP LAN del computer Host (vedi README).",
+    "importParseFailed": "File preset illeggibile: serve un JSON esportato da Nocturna.",
+    "customRoleFactionHelp": "È ciò che scopre l’Oracolo e chi indaga la fazione. Non decide chi vince: per quello usa “Vince con”.",
+    "customWinsWith": "Vince con",
+    "customWinsWithHelp": "La squadra con cui vince questo ruolo. Se la squadra vince, vince anche lui — pure se è già caduto. Conta da quella parte anche nel confronto Ombre contro gli altri.",
+    "winsWithLabel": {
+      "VILLAGE": "Villaggio",
+      "IMPOSTORS": "Ombre"
     }
   },
   "roles": {
@@ -257,43 +312,56 @@
     },
     "guardia": {
       "name": "Custode",
-      "description": "Villaggio. Ogni notte scegli un giocatore vivo da proteggere. Se le Ombre lo colpiscono quella notte, sopravvive fino all’alba."
+      "description": "Villaggio. Ogni notte scegli un giocatore vivo da proteggere. Se le Ombre lo colpiscono quella notte, sopravvive fino all’alba.",
+      "wakePrompt": "Chi metti al riparo stanotte?"
     },
     "baluardo": {
       "name": "Baluardo",
-      "description": "Villaggio. Solo nella prima notte puoi proteggere un vivo con uno scudo. Dalla seconda notte in poi non ti svegli più."
+      "description": "Villaggio. Solo nella prima notte puoi proteggere un vivo con uno scudo. Dalla seconda notte in poi non ti svegli più.",
+      "wakePrompt": "Prima notte: chi proteggi?"
     },
     "oracolo": {
       "name": "Oracolo",
-      "description": "Villaggio. Ogni notte indaga un vivo. All’alba scopri solo se è del Villaggio o delle Ombre (non il nome del ruolo)."
+      "description": "Villaggio. Ogni notte indaga un vivo. All’alba scopri solo se è del Villaggio o delle Ombre (non il nome del ruolo).",
+      "wakePrompt": "Chi vuoi leggere nella notte?"
     },
     "lunavista": {
       "name": "Lunavista",
-      "description": "Villaggio. Ti svegli solo nelle notti dispari (1, 3, 5…). Indaga un vivo e all’alba ne conosci il ruolo esatto."
+      "description": "Villaggio. Ti svegli solo nelle notti dispari (1, 3, 5…). Indaga un vivo e all’alba ne conosci il ruolo esatto.",
+      "wakePrompt": "Notti dispari: chi scruti sotto la luna?"
     },
     "veglia": {
       "name": "Veglia",
-      "description": "Villaggio. Non scegli bersagli: di notte ricevi solo un breve messaggio. Vinci col Villaggio."
+      "description": "Villaggio. Non scegli bersagli: di notte ricevi solo un breve messaggio. Vinci col Villaggio.",
+      "wakePrompt": "Ascolta la notte.",
+      "passiveInfoText": "La Veglia resta immobile. Nessuna azione richiesta."
     },
     "eco": {
       "name": "Eco",
-      "description": "Villaggio. Ti svegli nelle notti pari. Ricevi un messaggio che richiama chi è caduto al tribunale del giorno."
+      "description": "Villaggio. Ti svegli nelle notti pari. Ricevi un messaggio che richiama chi è caduto al tribunale del giorno.",
+      "wakePrompt": "Ascolta l’eco.",
+      "passiveInfoText": "Pensa a chi è stato eliminato di giorno. Nessuna azione da scegliere."
     },
     "legame": {
       "name": "Legame",
-      "description": "Villaggio. Servono sempre due copie. Solo la prima notte i due Legame si riconoscono. Vince col Villaggio."
+      "description": "Villaggio. Servono sempre due copie. Solo la prima notte i due Legame si riconoscono. Vince col Villaggio.",
+      "wakePrompt": "Cercatevi in silenzio.",
+      "passiveInfoText": "I Legami si riconoscono. Poi richiudete gli occhi — nessuna altra azione."
     },
     "ombra": {
       "name": "Ombra",
-      "description": "Ombre. Di notte voti insieme alle altre Ombre vive una vittima da eliminare all’alba. Vinci quando le Ombre eguagliano o superano i Villici vivi."
+      "description": "Ombre. Di notte voti insieme alle altre Ombre vive una vittima da eliminare all’alba. Vinci quando le Ombre eguagliano o superano i Villici vivi.",
+      "wakePrompt": "Le Ombre cacciano. Accordatevi su una vittima."
     },
     "caccianotte": {
       "name": "Caccianotte",
-      "description": "Ombre. Come l’Ombra: di notte voti col branco sulla stessa vittima. Stessa condizione di vittoria delle Ombre."
+      "description": "Ombre. Come l’Ombra: di notte voti col branco sulla stessa vittima. Stessa condizione di vittoria delle Ombre.",
+      "wakePrompt": "Accordati sulle Ombre: chi sparisce stanotte?"
     },
     "artiglio": {
       "name": "Artiglio",
-      "description": "Ombre. Nelle notti pari colpisci da solo (oltre al voto del branco): scegli un vivo da abbattere. Vinci con le Ombre."
+      "description": "Ombre. Nelle notti pari colpisci da solo (oltre al voto del branco): scegli un vivo da abbattere. Vinci con le Ombre.",
+      "wakePrompt": "Notti pari: chi colpire in silenzio?"
     },
     "simulacro": {
       "name": "Simulacro",
@@ -301,40 +369,62 @@
     },
     "vagabondo": {
       "name": "Vagabondo",
-      "description": "Solitario. Vince solo se resti l’ultimo giocatore vivo. Non hai un’azione di caccia di branco."
+      "description": "Solitario. Vince solo se resti l’ultimo giocatore vivo. Non hai un’azione di caccia di branco.",
+      "wakePrompt": "Ascolta il silenzio.",
+      "passiveInfoText": "Il Vagabondo osserva. Nessuna azione richiesta."
     },
     "crocevia": {
       "name": "Crocevia",
-      "description": "Neutrale / solitario. Vince solo come ultimo vivo. Nelle notti dispari ascolti un messaggio, senza scegliere bersagli."
+      "description": "Neutrale / solitario. Vince solo come ultimo vivo. Nelle notti dispari ascolti un messaggio, senza scegliere bersagli.",
+      "wakePrompt": "Il crocevia sussurra.",
+      "passiveInfoText": "Nessuna azione. Sopravvivi fino a restare solo."
     },
     "invocatore": {
       "name": "Invocatore",
-      "description": "Neutrale. Non entra da solo nella coda di notte: si sveglia solo se il Master lo chiama. Poi riceve un breve messaggio."
+      "description": "Neutrale. Non entra da solo nella coda di notte: si sveglia solo se il Master lo chiama. Poi riceve un breve messaggio.",
+      "wakePrompt": "Sei stato invocato.",
+      "passiveInfoText": "Ascolta il Master. Nessun bersaglio da scegliere."
     },
     "giudice_notte": {
       "name": "Giudice della Notte",
-      "description": "Villaggio. Ogni notte indaga un vivo. All’alba conosci il ruolo esatto — il risultato resta solo sul tuo telefono."
+      "description": "Villaggio. Ogni notte indaga un vivo. All’alba conosci il ruolo esatto — il risultato resta solo sul tuo telefono.",
+      "wakePrompt": "Chi sottoponi al giudizio della notte?"
     },
     "mannaia": {
       "name": "Mannaia",
-      "description": "Villaggio. Nelle notti dispari puoi eliminare un vivo (colpo del Villaggio). Se sbagli bersaglio, la tavola te lo ricorderà."
+      "description": "Villaggio. Nelle notti dispari puoi eliminare un vivo (colpo del Villaggio). Se sbagli bersaglio, la tavola te lo ricorderà.",
+      "wakePrompt": "Notti dispari: la mannaia cade su chi?"
     },
     "crepuscolo": {
       "name": "Crepuscolo",
-      "description": "Solitario a due volti. Di giorno sembri un Cittadino, ma vinci solo restando ultimo vivo. Solo la prima notte ascolti un messaggio; poi non hai più poteri di gruppo."
+      "description": "Solitario a due volti. Di giorno sembri un Cittadino, ma vinci solo restando ultimo vivo. Solo la prima notte ascolti un messaggio; poi non hai più poteri di gruppo.",
+      "wakePrompt": "Ascolta il doppio silenzio.",
+      "passiveInfoText": "Ricorda: il tuo volto pubblico è villaggio, la tua vittoria è solitaria. Nessuna azione da scegliere."
     },
     "soglia": {
       "name": "Soglia",
-      "description": "Villaggio. Ti svegli nelle notti pari. Indaga un vivo e all’alba sai solo Villaggio o Ombre (non il ruolo esatto)."
+      "description": "Villaggio. Ti svegli nelle notti pari. Indaga un vivo e all’alba sai solo Villaggio o Ombre (non il ruolo esatto).",
+      "wakePrompt": "Notti pari: chi oltrepassa la soglia?"
     },
     "corvo": {
       "name": "Corvo",
-      "description": "Villaggio. Ogni notte ricevi un messaggio: puoi segnare mentalmente un nome da accusare all’alba. Non forzi i voti del tribunale."
+      "description": "Villaggio. Ogni notte ricevi un messaggio: puoi segnare mentalmente un nome da accusare all’alba. Non forzi i voti del tribunale.",
+      "wakePrompt": "Il corvo sussurra un nome.",
+      "passiveInfoText": "Scegli in silenzio chi sospetti. All’alba potrai accusare a voce — nessuna azione sullo schermo."
     },
     "fiamma_fredda": {
       "name": "Fiamma Fredda",
-      "description": "Ombre. Solo la prima notte puoi colpire da sola un vivo, prima del voto del branco. Vinci con le Ombre."
-    }
+      "description": "Ombre. Solo la prima notte puoi colpire da sola un vivo, prima del voto del branco. Vinci con le Ombre.",
+      "wakePrompt": "Prima notte: chi spegni nel buio?"
+    },
+    "effect": "Effetto",
+    "effectLabel": {
+      "PROTECT": "Protegge il bersaglio",
+      "KILL": "Elimina il bersaglio",
+      "INSPECT_FACTION": "Scopre la fazione",
+      "INSPECT_ROLE": "Scopre il ruolo esatto"
+    },
+    "effectHelp": "Cosa succede al giocatore scelto all’alba. Le protezioni si applicano prima degli attacchi."
   },
   "factions": {
     "VILLAGE": "Villaggio",
@@ -357,7 +447,9 @@
     "hint": "Tieni premuto per scoprire. Rilascia per nascondere — nessuno spia lo schermo.",
     "hold": "Tieni premuto",
     "beginNight": "Tutti pronti — inizia la notte",
-    "waitingHost": "In attesa che l’Host avvii la notte…"
+    "waitingHost": "In attesa che l’Host avvii la notte…",
+    "winsWith": "Vinci con: {{side}}",
+    "independent": "Obiettivo solitario"
   },
   "night": {
     "brand": "Nocturna",
@@ -368,7 +460,8 @@
     "submitted": "Azione registrata. Attendi la fine del micro-turno…",
     "confirm": "Conferma",
     "understood": "Ho compreso",
-    "youSuffix": "(tu)"
+    "youSuffix": "(tu)",
+    "defaultPrompt": "Il tuo turno: {{role}}. Agisci in silenzio."
   },
   "day": {
     "brand": "Nocturna",
@@ -388,7 +481,10 @@
     "endedFallback": "La notte è finita.",
     "alive": "vivo",
     "dead": "caduto",
-    "rematch": "Rivincita"
+    "rematch": "Rivincita",
+    "winner": "vince",
+    "queuedListTitle": "In coda per la prossima partita",
+    "inspectUnknown": "Sconosciuto"
   },
   "master": {
     "eyebrow": "Master · God-View",
@@ -408,7 +504,13 @@
     "openTribunal": "Apri tribunale",
     "closeVote": "Chiudi votazione",
     "offline": "offline",
-    "protected": "protetto"
+    "protected": "protetto",
+    "ended": "Partita finita",
+    "rematch": "Rivincita (torna in lobby)",
+    "waitingHostRematch": "In attesa che l’Host avvii la rivincita…",
+    "noTarget": "nessun bersaglio",
+    "nullAction": "nessuna azione",
+    "queued": "in coda"
   },
   "hostApp": {
     "eyebrow": "Host console",
@@ -425,5 +527,58 @@
     "applyRestart": "Applica e riavvia",
     "lanOnly": "Solo URL LAN (nessun loopback nel QR)",
     "noLan": "Nessun IP LAN — collega il Wi‑Fi o imposta un override."
+  },
+  "errors": {
+    "internal": "Errore interno del server. Riprova.",
+    "invalidPayload": "Richiesta non valida.",
+    "notAuthenticated": "Non sei in una stanza.",
+    "invalidRoom": "Stanza non valida.",
+    "roomNotFound": "Stanza non trovata. Controlla il PIN.",
+    "invalidSession": "Sessione scaduta. Rientra con il PIN.",
+    "playerNotFound": "Giocatore non trovato.",
+    "hostOnly": "Solo l’Host può farlo.",
+    "masterOnly": "Solo il Master può farlo.",
+    "permissionDenied": "Permesso negato.",
+    "lobbyOnly": "Possibile solo in lobby.",
+    "assistedOnly": "Solo in modalità Master assistito.",
+    "invalidPreset": "Preset non valido.",
+    "notInLobby": "La partita non è in lobby.",
+    "needOneMaster": "In modalità Master assistito serve esattamente un Master.",
+    "rolesNotDealt": "I ruoli non sono ancora stati distribuiti.",
+    "notNight": "Non è notte.",
+    "invalidTurn": "Questo turno è già finito.",
+    "notAwake": "Non sei sveglio in questo turno.",
+    "eliminated": "Sei stato eliminato.",
+    "invalidTarget": "Bersaglio non valido.",
+    "tribunalClosed": "Il tribunale non accetta più voti.",
+    "cannotVote": "Non puoi votare.",
+    "targetNotInRunoff": "Puoi votare solo i candidati del ballottaggio.",
+    "noAdvance": "Nessun avanzamento possibile in questa fase.",
+    "actionNotFound": "Azione non trovata.",
+    "phaseNotAllowed": "Cambio di fase non consentito adesso.",
+    "notPausable": "Niente da mettere in pausa in questa fase.",
+    "queued": "Sei in coda: giocherai dalla prossima partita.",
+    "tooFewPlayers": "Servono almeno {{min}} giocatori (Master escluso).",
+    "notEnoughCards": "Carte insufficienti: {{seats}} ruoli per {{players}} giocatori.",
+    "noShadowsInDeck": "Il mazzo non ha Ombre: aggiungi almeno un ruolo che vince con le Ombre.",
+    "shadowMajority": "Troppe Ombre: devono essere meno della metà dei giocatori.",
+    "fallback": "Operazione non riuscita."
+  },
+  "ending": {
+    "VILLAGE": "Le Ombre sono cadute. Il Villaggio ha trionfato.",
+    "IMPOSTORS": "Le Ombre eguagliano o superano gli altri. La notte ha vinto.",
+    "NONE": "Nessuna squadra sopravvive. Pareggio.",
+    "independent": "Vince da solo: {{names}}.",
+    "winners": "Vincitori"
+  },
+  "queue": {
+    "title": "Sei in coda",
+    "body": "La partita è già iniziata. Resti in attesa: giocherai dalla prossima partita, quando l’Host avvia la rivincita. Fino ad allora non hai un ruolo, non voti e non puoi essere scelto.",
+    "phase": "Fase attuale: {{phase}}"
+  },
+  "errorBoundary": {
+    "title": "Qualcosa è andato storto",
+    "body": "L’interfaccia si è bloccata. Ricarica la pagina o rientra nella stanza. Se succede di nuovo dopo aver modificato il mazzo, aggiorna l’Host all’ultima versione.",
+    "reload": "Ricarica"
   }
 }

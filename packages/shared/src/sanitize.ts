@@ -202,7 +202,7 @@ function nightViewFor(
   if (viewerRole?.grantsProtection && viewer.isAlive) {
     eligibleTargets.unshift({
       id: viewer.id,
-      displayName: `${viewer.displayName} (tu)`,
+      displayName: viewer.displayName,
     });
   }
 

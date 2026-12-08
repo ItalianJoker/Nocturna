@@ -29,6 +29,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { SanitizedGameState } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
+import { errorText } from '../lib/errors';
+import { roleText } from '../lib/roleText';
 import { selectIsMasterView, useAppStore } from '../store/appStore';
 import { MasterDashboard } from './MasterDashboard';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -72,20 +74,17 @@ export function RoleReveal({ view }: RoleRevealProps) {
   }
 
   const roleId = view.you.roleId;
-  // Prefer Host-edited deck text from the server; fall back to locale catalog.
-  const roleName =
-    view.you.roleName?.trim() ||
-    (roleId
-      ? t(`roles.${roleId}.name`, { defaultValue: '' })
-      : '');
-  const roleDesc =
-    view.you.roleDescription?.trim() ||
-    (roleId
-      ? t(`roles.${roleId}.description`, { defaultValue: '' })
-      : '');
+  // Host-edited deck text wins; stock catalog text follows the viewer's locale.
+  const roleName = roleText(t, roleId, 'name', view.you.roleName);
+  const roleDesc = roleText(t, roleId, 'description', view.you.roleDescription);
   const factionLabel = view.you.faction
     ? t(`factions.${view.you.faction}`)
     : '';
+  const winsWithLabel = view.you.winsWith
+    ? t('reveal.winsWith', { side: t(`factions.${view.you.winsWith}`) })
+    : roleId
+      ? t('reveal.independent')
+      : '';
 
   return (
     <div className="page-shell">
@@ -101,13 +100,22 @@ export function RoleReveal({ view }: RoleRevealProps) {
         roleName={roleName}
         roleDesc={roleDesc}
         factionLabel={factionLabel}
+        winsWithLabel={winsWithLabel}
         holdLabel={t('reveal.hold')}
       />
       {isHost && (
         <button
           type="button"
           className="btn-primary mt-auto"
-          onClick={() => getSocket().emit('game:beginNight', {})}
+          onClick={() =>
+            getSocket().emit('game:beginNight', {}, (res) => {
+              if (!res?.ok) {
+                useAppStore
+                  .getState()
+                  .setToast({ level: 'error', message: errorText(res, t) });
+              }
+            })
+          }
         >
           {t('reveal.beginNight')}
         </button>
@@ -127,6 +135,7 @@ function HoldToReveal({
   roleName,
   roleDesc,
   factionLabel,
+  winsWithLabel,
   holdLabel,
 }: {
   colorHex: string | null;
@@ -134,6 +143,7 @@ function HoldToReveal({
   roleName: string | null;
   roleDesc: string | null;
   factionLabel: string;
+  winsWithLabel: string;
   holdLabel: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -179,6 +189,9 @@ function HoldToReveal({
             {roleName}
           </p>
           <p className="mt-1 fluid-label text-stone-500">{factionLabel}</p>
+          {winsWithLabel && (
+            <p className="mt-1 text-xs text-stone-400">{winsWithLabel}</p>
+          )}
           <p className="mt-3 fluid-body leading-relaxed text-stone-400">
             {roleDesc}
           </p>
