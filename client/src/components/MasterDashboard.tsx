@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { AckResponse, MasterGameState } from '@nocturna/shared';
+import { roleWinSide, type AckResponse, type MasterGameState } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
 import { errorText } from '../lib/errors';
 import { roleText } from '../lib/roleText';
@@ -119,7 +119,11 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
                 <div className="min-w-0">
                   <p
                     className={`truncate ${
-                      p.isAlive ? 'text-stone-100' : 'text-stone-500 line-through'
+                      p.isAlive
+                        ? 'text-stone-100'
+                        : p.isQueued
+                          ? 'text-stone-500'
+                          : 'text-stone-500 line-through'
                     }`}
                   >
                     {p.displayName}
@@ -132,6 +136,13 @@ export function MasterDashboard({ view }: MasterDashboardProps) {
                     {p.faction
                       ? t(`factions.${p.faction}`, { defaultValue: p.faction })
                       : '—'}
+                    {(() => {
+                      const role = view.roleDeck.find((r) => r.id === p.roleId);
+                      const side = role ? roleWinSide(role) : null;
+                      return side && side !== p.faction
+                        ? ` · ${t('lobby.customWinsWith')}: ${t(`factions.${side}`)}`
+                        : '';
+                    })()}
                     {p.isProtected ? ` · ${t('master.protected')}` : ''}
                   </p>
                 </div>

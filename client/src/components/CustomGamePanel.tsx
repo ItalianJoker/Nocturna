@@ -467,6 +467,7 @@ export function CustomGamePanel({
               {t('roles.action')}
               <select
                 className="field-input"
+                data-testid="custom-action"
                 value={customAction}
                 disabled={disabled}
                 onChange={(e) => {

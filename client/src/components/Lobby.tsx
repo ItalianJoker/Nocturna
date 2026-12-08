@@ -55,8 +55,12 @@ function Welcome({ connected }: { connected: boolean }) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<'join' | 'create'>('join');
   const [name, setName] = useState('');
+  // Read the QR `?pin=` directly: App's effect stores it only after this renders.
   const [pin, setPin] = useState(
-    () => sessionStorage.getItem('nocturna.pendingPin') ?? '',
+    () =>
+      new URLSearchParams(window.location.search).get('pin')?.replace(/\D/g, '').slice(0, 6) ||
+      sessionStorage.getItem('nocturna.pendingPin') ||
+      '',
   );
   const [busy, setBusy] = useState(false);
   const setSession = useAppStore((s) => s.setSession);

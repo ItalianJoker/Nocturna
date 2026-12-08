@@ -176,7 +176,7 @@ export function RoleScheduleEditor({
               <FieldHelp label={t('roles.callOrderHelpLabel')}>
                 {t('roles.raisePriorityHelp')}
               </FieldHelp>
-              <div className="mt-3 grid grid-cols-1 gap-2 text-xs min-[380px]:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-3 grid grid-cols-1 gap-2 text-xs min-[380px]:grid-cols-2">
                 <label className="flex flex-col gap-1 text-stone-400">
                   {t('roles.frequency')}
                   <select

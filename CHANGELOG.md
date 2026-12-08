@@ -20,6 +20,7 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 - Lobby editor: changing a role's action re-derives its band and flags; new effect select (protect / kill, faction / exact role) so custom killers work; clearing the copies field no longer deletes the role; timer, room-name and deck-text inputs commit on blur instead of fighting the cursor.
 - LAN advertise ranks NICs by name: real Wi‑Fi / Ethernet before WSL / Hyper-V / Docker / VirtualBox / VPN adapters and 169.254; lobby offers a LAN URL picker.
 - Preset import no longer crashes on invalid JSON; imported settings are whitelisted and clamped.
+- QR join links (`/?pin=…`) prefill the PIN on first load (previously only after a reload).
 - `npm run typecheck` works on a clean clone (builds `shared` first).
 
 ### Added
