@@ -2,7 +2,9 @@
  * @fileoverview Host panel to reorder night call sequence and edit frequencies.
  *
  * Edits operate on a local draft deck; persistence goes through
- * `lobby:updateDeck` so the server remains authoritative.
+ * `lobby:updateDeck` so the server remains authoritative. Changing the
+ * action re-derives the resolution band and effect flags, so a role can
+ * never end up "inspecting" with a protection band.
  */
 
 import {
@@ -11,19 +13,24 @@ import {
   Moon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type {
-  RoleDefinition,
-  WakeFrequency,
-  ActionType,
+import {
+  effectsForAction,
+  roleEffect,
+  withRoleEffect,
+  type ActionType,
+  type RoleDefinition,
+  type RoleEffect,
+  type WakeFrequency,
 } from '@nocturna/shared';
 import { FieldHelp } from './FieldHelp';
+import { CommitNumberInput } from './CommitInput';
+import { roleText } from '../lib/roleText';
 
 const FREQUENCIES: WakeFrequency[] = [
   'EVERY_NIGHT',
   'FIRST_NIGHT_ONLY',
   'ODD_NIGHTS',
   'EVEN_NIGHTS',
-  'ON_TRIGGER',
 ];
 
 const ACTIONS: ActionType[] = [
@@ -50,24 +57,31 @@ export function RoleScheduleEditor({
     (a, b) => a.wakeSchedule.priority - b.wakeSchedule.priority,
   );
 
+  const replace = (id: string, fn: (role: RoleDefinition) => RoleDefinition) => {
+    onChange(deck.map((r) => (r.id === id ? fn(r) : r)));
+  };
+
   const update = (id: string, patch: Partial<RoleDefinition['wakeSchedule']> & { count?: number }) => {
     if (patch.count !== undefined && patch.count <= 0) {
       // Leave the party deck — Host can re-add via Partita Personalizzata.
       onChange(deck.filter((r) => r.id !== id));
       return;
     }
-    onChange(
-      deck.map((r) => {
-        if (r.id !== id) return r;
-        const { count, ...wake } = patch;
-        return {
-          ...r,
-          count: count ?? r.count,
-          wakeSchedule: { ...r.wakeSchedule, ...wake },
-        };
-      }),
-    );
+    replace(id, (r) => {
+      const { count, ...wake } = patch;
+      return {
+        ...r,
+        count: count ?? r.count,
+        wakeSchedule: { ...r.wakeSchedule, ...wake },
+      };
+    });
   };
+
+  const setAction = (id: string, actionType: ActionType) =>
+    replace(id, (r) => withRoleEffect(r, actionType));
+
+  const setEffect = (id: string, effect: RoleEffect) =>
+    replace(id, (r) => withRoleEffect(r, r.wakeSchedule.actionType, effect));
 
   const move = (id: string, dir: -1 | 1) => {
     const order = sorted.map((r) => r.id);
@@ -110,8 +124,14 @@ export function RoleScheduleEditor({
         {sorted.map((role) => {
           const freqHelpId = `freq-help-${role.id}`;
           const actionHelpId = `action-help-${role.id}`;
+          const effectHelpId = `effect-help-${role.id}`;
           const maskHelpId = `mask-help-${role.id}`;
           const copiesHelpId = `copies-help-${role.id}`;
+          const effects = effectsForAction(role.wakeSchedule.actionType);
+          // Legacy decks may still carry ON_TRIGGER; keep it visible only for them.
+          const frequencies = FREQUENCIES.includes(role.wakeSchedule.frequency)
+            ? FREQUENCIES
+            : [...FREQUENCIES, role.wakeSchedule.frequency];
           return (
             <li
               key={role.id}
@@ -123,7 +143,7 @@ export function RoleScheduleEditor({
                     className="truncate font-medium"
                     style={{ color: role.colorHex }}
                   >
-                    {role.name}
+                    {roleText(t, role.id, 'name', role.name)}
                   </p>
                   <p className="text-xs text-stone-500">
                     {t(`factions.${role.faction}`, { defaultValue: role.faction })} ·{' '}
@@ -156,7 +176,7 @@ export function RoleScheduleEditor({
               <FieldHelp label={t('roles.callOrderHelpLabel')}>
                 {t('roles.raisePriorityHelp')}
               </FieldHelp>
-              <div className="mt-3 grid grid-cols-1 gap-2 text-xs min-[380px]:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-3 grid grid-cols-1 gap-2 text-xs min-[380px]:grid-cols-2">
                 <label className="flex flex-col gap-1 text-stone-400">
                   {t('roles.frequency')}
                   <select
@@ -170,7 +190,7 @@ export function RoleScheduleEditor({
                       })
                     }
                   >
-                    {FREQUENCIES.map((f) => (
+                    {frequencies.map((f) => (
                       <option key={f} value={f}>
                         {t(`roles.frequencyLabel.${f}`)}
                       </option>
@@ -188,9 +208,7 @@ export function RoleScheduleEditor({
                     value={role.wakeSchedule.actionType}
                     aria-describedby={actionHelpId}
                     onChange={(e) =>
-                      update(role.id, {
-                        actionType: e.target.value as ActionType,
-                      })
+                      setAction(role.id, e.target.value as ActionType)
                     }
                   >
                     {ACTIONS.map((a) => (
@@ -203,19 +221,39 @@ export function RoleScheduleEditor({
                     {t(`roles.actionHelp.${role.wakeSchedule.actionType}`)}
                   </FieldHelp>
                 </label>
+                {effects.length > 1 && (
+                  <label className="flex flex-col gap-1 text-stone-400">
+                    {t('roles.effect')}
+                    <select
+                      disabled={disabled}
+                      className="field-input"
+                      value={roleEffect(role)}
+                      aria-describedby={effectHelpId}
+                      onChange={(e) =>
+                        setEffect(role.id, e.target.value as RoleEffect)
+                      }
+                    >
+                      {effects.map((effect) => (
+                        <option key={effect} value={effect}>
+                          {t(`roles.effectLabel.${effect}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <FieldHelp id={effectHelpId} label={t('help.aboutOption')}>
+                      {t('roles.effectHelp')}
+                    </FieldHelp>
+                  </label>
+                )}
                 <label className="flex flex-col gap-1 text-stone-400">
                   {t('roles.copies')}
-                  <input
-                    type="number"
+                  <CommitNumberInput
                     min={0}
                     max={20}
                     disabled={disabled}
                     className="field-input"
                     value={role.count}
                     aria-describedby={copiesHelpId}
-                    onChange={(e) =>
-                      update(role.id, { count: Number(e.target.value) })
-                    }
+                    onCommit={(n) => update(role.id, { count: Math.round(n) })}
                   />
                   <FieldHelp id={copiesHelpId} label={t('help.aboutOption')}>
                     {t('roles.copiesHelp')}
@@ -223,18 +261,16 @@ export function RoleScheduleEditor({
                 </label>
                 <label className="flex flex-col gap-1 text-stone-400">
                   {t('roles.maskingMs')}
-                  <input
-                    type="number"
+                  <CommitNumberInput
                     min={0}
+                    max={600_000}
                     step={1000}
                     disabled={disabled}
                     className="field-input"
                     value={role.wakeSchedule.timeMaskingDuration}
                     aria-describedby={maskHelpId}
-                    onChange={(e) =>
-                      update(role.id, {
-                        timeMaskingDuration: Number(e.target.value),
-                      })
+                    onCommit={(n) =>
+                      update(role.id, { timeMaskingDuration: Math.round(n) })
                     }
                   />
                   <FieldHelp id={maskHelpId} label={t('help.aboutOption')}>

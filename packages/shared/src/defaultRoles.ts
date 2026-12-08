@@ -509,6 +509,7 @@ export function roleDecksEqual(
       x.colorHex !== y.colorHex ||
       x.iconName !== y.iconName ||
       x.winCondition !== y.winCondition ||
+      (x.winsWith ?? null) !== (y.winsWith ?? null) ||
       !!x.grantsProtection !== !!y.grantsProtection ||
       !!x.isLethal !== !!y.isLethal ||
       (x.inspectReveals ?? null) !== (y.inspectReveals ?? null)

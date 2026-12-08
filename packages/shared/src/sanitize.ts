@@ -16,6 +16,7 @@ import type {
   SanitizedGameState,
   SanitizedNightView,
 } from './types.js';
+import { roleWinSide } from './winConditions.js';
 
 function roleMap(roles: RoleDefinition[]): Map<string, RoleDefinition> {
   return new Map(roles.map((r) => [r.id, r]));
@@ -34,6 +35,8 @@ function buildPrivateView(
     lastInspectResult = {
       targetName: target?.displayName ?? 'Sconosciuto',
       revealed: inspect.revealed,
+      revealedFaction: inspect.revealedFaction ?? null,
+      revealedRoleId: inspect.revealedRoleId ?? null,
     };
   }
   return {
@@ -44,6 +47,8 @@ function buildPrivateView(
     faction: role?.faction ?? null,
     colorHex: role?.colorHex ?? null,
     iconName: role?.iconName ?? null,
+    winsWith: role ? roleWinSide(role) : null,
+    isQueued: !!player.isQueued,
     lastInspectResult,
   };
 }
@@ -58,6 +63,7 @@ function publicPlayers(state: GameState): SanitizedGameState['players'] {
       isMaster: p.isMaster,
       isConnected: p.isConnected,
       isAlive: p.isAlive,
+      isQueued: !!p.isQueued,
     }));
 }
 
@@ -96,16 +102,20 @@ function endingBlock(
 ): SanitizedGameState['ending'] {
   if (state.phase !== 'ENDED') return null;
   const roles = roleMap(state.roleDeck);
+  const winners = new Set(state.winningPlayerIds);
   const reveal = [...state.players.values()]
-    .filter((p) => !p.isMaster)
+    .filter((p) => !p.isMaster && !p.isQueued)
     .map((p) => {
       const role = p.roleId ? roles.get(p.roleId) : undefined;
       return {
         playerId: p.id,
         displayName: p.displayName,
+        roleId: role?.id ?? null,
         roleName: role?.name ?? '?',
         faction: role?.faction ?? ('NEUTRAL' as const),
+        winsWith: role ? roleWinSide(role) : null,
         survived: p.isAlive,
+        isWinner: winners.has(p.id),
       };
     });
   return {
@@ -135,7 +145,7 @@ function tribunalBlock(
   const votes: Record<string, PlayerId | 'ABSTAIN' | null> = {};
 
   for (const p of state.players.values()) {
-    if (p.isMaster || !p.isAlive) continue;
+    if (p.isMaster || !p.isAlive || p.isQueued) continue;
     const v = state.tribunalVotes.get(p.id) ?? null;
     if (state.settings.voteVisibility === 'PUBLIC') {
       votes[p.id] = v;
@@ -180,7 +190,9 @@ function nightViewFor(
   }
 
   const eligibleTargets = [...state.players.values()]
-    .filter((p) => p.isAlive && !p.isMaster && p.id !== viewer.id)
+    .filter(
+      (p) => p.isAlive && !p.isMaster && !p.isQueued && p.id !== viewer.id,
+    )
     .map((p) => ({ id: p.id, displayName: p.displayName }));
 
   // Self-target allowed for protection roles — add self back when actor's role grants protection.
@@ -190,7 +202,7 @@ function nightViewFor(
   if (viewerRole?.grantsProtection && viewer.isAlive) {
     eligibleTargets.unshift({
       id: viewer.id,
-      displayName: `${viewer.displayName} (tu)`,
+      displayName: viewer.displayName,
     });
   }
 
@@ -222,6 +234,7 @@ function nightViewFor(
     isAwake: true,
     currentTurn: {
       turnId: turn.turnId,
+      roleId: turn.roleId,
       roleName: turn.roleName,
       actionType: turn.actionType,
       wakePrompt: turn.wakePrompt,
@@ -290,6 +303,7 @@ export function toMasterGameState(state: GameState): MasterGameState {
         isMaster: p.isMaster,
         isConnected: p.isConnected,
         isAlive: p.isAlive,
+        isQueued: !!p.isQueued,
         roleId: p.roleId,
         roleName: role?.name ?? null,
         faction: role?.faction ?? null,

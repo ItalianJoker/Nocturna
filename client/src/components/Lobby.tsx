@@ -10,15 +10,21 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Copy, Download, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  checkDealReadiness,
   createDefaultPartyDeck,
   DEFAULT_ROOM_SETTINGS,
+  MIN_PLAYERS,
   pruneZeroCountRoles,
   roleDecksEqual,
+  SETTINGS_LIMITS,
   type RoleDefinition,
   type RolePreset,
   type RoomSettings,
 } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
+import { errorText } from '../lib/errors';
+import { localizeStockRoles } from '../lib/roleText';
+import { CommitNumberInput, CommitTextInput } from './CommitInput';
 import { RoleScheduleEditor } from './RoleScheduleEditor';
 import { RolesDeckGuide } from './RolesDeckGuide';
 import { RecommendedSetups } from './RecommendedSetups';
@@ -33,21 +39,6 @@ import {
 } from '../hooks/useJoinAdvertise';
 
 const PRESET_KEY = 'nocturna.presets.v1';
-
-/** Localize built-in role name/description from i18n when seeding a fresh deck. */
-function localizeRoleDeck(
-  deck: RoleDefinition[],
-  translate: (key: string, opts?: { defaultValue?: string }) => string,
-): RoleDefinition[] {
-  return deck.map((r) => ({
-    ...r,
-    name: translate(`roles.${r.id}.name`, { defaultValue: r.name }),
-    description: translate(`roles.${r.id}.description`, {
-      defaultValue: r.description,
-    }),
-    wakeSchedule: { ...r.wakeSchedule },
-  }));
-}
 
 export function HomeGate() {
   const session = useAppStore((s) => s.session);
@@ -64,8 +55,12 @@ function Welcome({ connected }: { connected: boolean }) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<'join' | 'create'>('join');
   const [name, setName] = useState('');
+  // Read the QR `?pin=` directly: App's effect stores it only after this renders.
   const [pin, setPin] = useState(
-    () => sessionStorage.getItem('nocturna.pendingPin') ?? '',
+    () =>
+      new URLSearchParams(window.location.search).get('pin')?.replace(/\D/g, '').slice(0, 6) ||
+      sessionStorage.getItem('nocturna.pendingPin') ||
+      '',
   );
   const [busy, setBusy] = useState(false);
   const setSession = useAppStore((s) => s.setSession);
@@ -82,7 +77,7 @@ function Welcome({ connected }: { connected: boolean }) {
         if (!res?.ok || !res.roomId || !res.playerId || !res.sessionToken) {
           setToast({
             level: 'error',
-            message: res?.error ?? t('welcome.createFailed'),
+            message: res?.error ? errorText(res, t) : t('welcome.createFailed'),
           });
           return;
         }
@@ -107,9 +102,12 @@ function Welcome({ connected }: { connected: boolean }) {
         if (!res?.ok || !res.roomId || !res.playerId || !res.sessionToken) {
           setToast({
             level: 'error',
-            message: res?.error ?? t('welcome.joinFailed'),
+            message: res?.error ? errorText(res, t) : t('welcome.joinFailed'),
           });
           return;
+        }
+        if (res.queued) {
+          setToast({ level: 'info', message: t('errors.queued') });
         }
         sessionStorage.removeItem('nocturna.pendingPin');
         setSession({
@@ -259,9 +257,17 @@ function LobbyRoom() {
   const clearGame = useAppStore((s) => s.clearGame);
   const setToast = useAppStore((s) => s.setToast);
   const advertise = useJoinAdvertise();
+  const [pickedBase, setPickedBase] = useState<string | null>(null);
+  const joinBase =
+    pickedBase && advertise.lanUrls.includes(pickedBase)
+      ? pickedBase
+      : advertise.base;
 
   const me = view.players.find((p) => p.id === session.playerId);
   const isHost = !!me?.isHost;
+  const playerCount = view.players.filter((p) => !p.isMaster).length;
+  const dealDeck = draftDeck ?? view.hostDeck ?? [];
+  const readiness = checkDealReadiness(dealDeck, playerCount);
 
   // Sync server hostDeck → local draft only when content changes.
   // Do NOT depend on `draftDeck`: an unconditional setDraftDeck when hostDeck
@@ -270,25 +276,26 @@ function LobbyRoom() {
     if (!isHost) return;
     const current = useAppStore.getState().draftDeck;
     if (view.hostDeck?.length) {
-      const next = pruneZeroCountRoles(view.hostDeck);
+      // Stock catalog text follows the Host's language; Host edits are kept.
+      const next = localizeStockRoles(pruneZeroCountRoles(view.hostDeck), t);
       if (!roleDecksEqual(current, next)) {
         setDraftDeck(next);
       }
       return;
     }
     if (!current) {
-      setDraftDeck(localizeRoleDeck(createDefaultPartyDeck(), t));
+      setDraftDeck(localizeStockRoles(createDefaultPartyDeck(), t));
     }
   }, [isHost, view.hostDeck, setDraftDeck, t]);
 
   const joinUrl = useMemo(() => {
-    if (!advertise.base) return null;
+    if (!joinBase) return null;
     try {
-      return buildJoinUrl(advertise.base, view.roomId);
+      return buildJoinUrl(joinBase, view.roomId);
     } catch {
       return null;
     }
-  }, [advertise.base, view.roomId]);
+  }, [joinBase, view.roomId]);
 
   const patchSettings = (patch: Partial<RoomSettings>) => {
     getSocket().emit('lobby:updateSettings', { settings: patch });
@@ -313,23 +320,30 @@ function LobbyRoom() {
       type: 'application/json',
     });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    const href = URL.createObjectURL(blob);
+    a.href = href;
     a.download = `nocturna-preset-${view.roomId}.json`;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 1_000);
     setToast({ level: 'info', message: t('lobby.presetExported') });
   };
 
   const importPresetFile = async (file: File) => {
-    const text = await file.text();
-    const preset = JSON.parse(text) as RolePreset;
+    let preset: RolePreset;
+    try {
+      preset = JSON.parse(await file.text()) as RolePreset;
+      if (!preset || !Array.isArray(preset.roles)) throw new Error('shape');
+    } catch {
+      setToast({ level: 'error', message: t('lobby.importParseFailed') });
+      return;
+    }
     getSocket().emit('lobby:importPreset', { preset }, (res) => {
       if (res?.ok) {
-        setDraftDeck(preset.roles);
         setToast({ level: 'info', message: t('lobby.presetImported') });
       } else {
         setToast({
           level: 'error',
-          message: res?.error ?? t('lobby.importFailed'),
+          message: res?.error ? errorText(res, t) : t('lobby.importFailed'),
         });
       }
     });
@@ -372,6 +386,34 @@ function LobbyRoom() {
                 <p className="mt-2 text-sm text-rose-300">
                   {advertise.error ?? t('lobby.lanError')}
                 </p>
+              )}
+              {isHost && advertise.containerWarning && (
+                <p className="mt-2 text-xs text-amber-300" role="alert">
+                  {t('lobby.containerWarning')}
+                </p>
+              )}
+              {isHost && advertise.lanUrls.length > 1 && (
+                <label className="mt-2 flex flex-col gap-1 text-xs text-stone-400">
+                  {t('lobby.lanUrlPicker')}
+                  <select
+                    className="field-input font-mono text-xs"
+                    value={joinBase ?? ''}
+                    onChange={(e) => setPickedBase(e.target.value)}
+                  >
+                    {advertise.base &&
+                      !advertise.lanUrls.includes(advertise.base) && (
+                        <option value={advertise.base}>{advertise.base}</option>
+                      )}
+                    {advertise.lanUrls.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldHelp label={t('help.aboutOption')}>
+                    {t('lobby.lanUrlPickerHelp')}
+                  </FieldHelp>
+                </label>
               )}
               <div className="mt-2 flex flex-wrap gap-3">
                 <button
@@ -433,10 +475,12 @@ function LobbyRoom() {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <label className="flex flex-col gap-1 text-xs text-stone-400 md:col-span-2 lg:col-span-1">
                   {t('lobby.roomName')}
-                  <input
+                  <CommitTextInput
                     className="field-input"
+                    maxLength={SETTINGS_LIMITS.roomNameMax}
+                    required
                     value={view.settings.roomName}
-                    onChange={(e) => patchSettings({ roomName: e.target.value })}
+                    onCommit={(roomName) => patchSettings({ roomName })}
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-stone-400">
@@ -562,24 +606,9 @@ function LobbyRoom() {
                     {t('lobby.ambientAudioHelp')}
                   </FieldHelp>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label className="flex min-h-[var(--touch-min)] items-center justify-between gap-3 fluid-body text-stone-300">
-                    <span>{t('lobby.allowLateJoin')}</span>
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5 shrink-0"
-                      checked={view.settings.allowLateJoin}
-                      aria-describedby="help-late"
-                      title={t('lobby.allowLateJoinHelp')}
-                      onChange={(e) =>
-                        patchSettings({ allowLateJoin: e.target.checked })
-                      }
-                    />
-                  </label>
-                  <FieldHelp id="help-late">
-                    {t('lobby.allowLateJoinHelp')}
-                  </FieldHelp>
-                </div>
+                <p className="text-xs leading-snug text-stone-500 md:col-span-2">
+                  {t('lobby.lateJoinInfo')}
+                </p>
               </div>
               <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 lg:grid-cols-3">
                 {(
@@ -600,21 +629,17 @@ function LobbyRoom() {
                     className="flex flex-col gap-1 text-xs text-stone-400"
                   >
                     {t(labelKey)}
-                    <input
-                      type="number"
-                      min={5}
-                      max={3600}
+                    <CommitNumberInput
+                      min={msToSec(SETTINGS_LIMITS.durations[key][0])}
+                      max={msToSec(SETTINGS_LIMITS.durations[key][1])}
                       className="field-input"
                       value={msToSec(
                         view.settings[key] ?? DEFAULT_ROOM_SETTINGS[key],
                       )}
                       aria-describedby={helpKey ? `help-${key}` : undefined}
                       title={helpKey ? t(helpKey) : undefined}
-                      onChange={(e) =>
-                        patchSettings({
-                          [key]:
-                            Math.max(5, Number(e.target.value) || 5) * 1000,
-                        })
+                      onCommit={(sec) =>
+                        patchSettings({ [key]: Math.round(sec) * 1000 })
                       }
                     />
                     {helpKey ? (
@@ -624,22 +649,16 @@ function LobbyRoom() {
                 ))}
                 <label className="flex flex-col gap-1 text-xs text-stone-400">
                   {t('lobby.assistedMult')}
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
+                  <CommitNumberInput
+                    min={SETTINGS_LIMITS.assistedTimerMultiplier[0]}
+                    max={SETTINGS_LIMITS.assistedTimerMultiplier[1]}
                     step={0.5}
                     className="field-input"
                     value={view.settings.assistedTimerMultiplier ?? 2}
                     aria-describedby="help-assisted-mult"
                     title={t('lobby.assistedMultHelp')}
-                    onChange={(e) =>
-                      patchSettings({
-                        assistedTimerMultiplier: Math.max(
-                          1,
-                          Number(e.target.value) || 2,
-                        ),
-                      })
+                    onCommit={(assistedTimerMultiplier) =>
+                      patchSettings({ assistedTimerMultiplier })
                     }
                   />
                   <FieldHelp id="help-assisted-mult">
@@ -675,9 +694,9 @@ function LobbyRoom() {
         {isHost && draftDeck && (
           <div className="desktop-split__full space-y-4">
             <RecommendedSetups
-              playerCount={view.players.filter((p) => !p.isMaster).length}
+              playerCount={playerCount}
               onApply={(deck) => {
-                saveDeck(localizeRoleDeck(deck, t));
+                saveDeck(localizeStockRoles(deck, t));
                 setToast({
                   level: 'info',
                   message: t('lobby.recommendedApplied'),
@@ -686,7 +705,7 @@ function LobbyRoom() {
             />
             <CustomGamePanel
               deck={draftDeck}
-              playerCount={view.players.filter((p) => !p.isMaster).length}
+              playerCount={playerCount}
               onChange={saveDeck}
             />
             <RolesDeckGuide
@@ -700,15 +719,29 @@ function LobbyRoom() {
 
         {isHost && (
           <div className="desktop-split__full">
+            {!readiness.ok && readiness.error && (
+              <p
+                className="mb-2 max-w-md rounded-xl border border-rose-700/40 bg-rose-950/30 px-3 py-2 text-sm text-rose-200"
+                role="status"
+              >
+                <span className="font-medium">{t('lobby.dealBlockedTitle')}: </span>
+                {t(`errors.${readiness.error}`, {
+                  min: MIN_PLAYERS,
+                  seats: readiness.seats,
+                  players: readiness.players,
+                })}
+              </p>
+            )}
             <button
               type="button"
               className="btn-primary max-w-md lg:max-w-sm"
+              disabled={!readiness.ok}
               onClick={() =>
                 getSocket().emit('game:start', {}, (res) => {
                   if (!res?.ok) {
                     setToast({
                       level: 'error',
-                      message: res?.error ?? t('lobby.startFailed'),
+                      message: res?.error ? errorText(res, t) : t('lobby.startFailed'),
                     });
                   }
                 })

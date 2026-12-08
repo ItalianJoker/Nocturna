@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SanitizedGameState } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
+import { errorText } from '../lib/errors';
+import { roleText } from '../lib/roleText';
 import { formatMs, useServerCountdown } from '../hooks/useServerCountdown';
 import {
   selectIsMasterView,
@@ -13,6 +15,26 @@ import {
 } from '../store/appStore';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { MasterDashboard } from './MasterDashboard';
+import { EndingReveal, endingSummaryText } from './EndingReveal';
+
+function emitVote(targetPlayerId: string) {
+  getSocket().emit('tribunal:vote', { targetPlayerId }, (res) => {
+    if (!res?.ok) {
+      useAppStore.getState().setToast({ level: 'warn', message: errorText(res) });
+    }
+  });
+}
+
+function QueuedList({ view }: { view: SanitizedGameState }) {
+  const { t } = useTranslation();
+  const queued = view.players.filter((p) => p.isQueued);
+  if (queued.length === 0) return null;
+  return (
+    <p className="mt-4 fluid-body text-xs text-stone-500 break-words">
+      {t('day.queuedListTitle')}: {queued.map((p) => p.displayName).join(', ')}
+    </p>
+  );
+}
 
 interface DayFlowProps {
   view: SanitizedGameState;
@@ -59,6 +81,17 @@ function Shell({
   );
 }
 
+function inspectLabel(
+  t: ReturnType<typeof useTranslation>['t'],
+  result: NonNullable<SanitizedGameState['you']['lastInspectResult']>,
+): string {
+  if (result.revealedRoleId) {
+    return roleText(t, result.revealedRoleId, 'name', result.revealed);
+  }
+  if (result.revealedFaction) return t(`factions.${result.revealedFaction}`);
+  return result.revealed || t('day.inspectUnknown');
+}
+
 function DawnView({ view }: { view: SanitizedGameState }) {
   const { t } = useTranslation();
   const remaining = useServerCountdown(view.phaseEndsAt, view.serverNow);
@@ -93,7 +126,7 @@ function DawnView({ view }: { view: SanitizedGameState }) {
           <p className="mt-6 rounded-xl border border-white/10 bg-black/50 p-3 fluid-body text-stone-300">
             {t('day.privateVision', {
               target: view.you.lastInspectResult.targetName,
-              revealed: view.you.lastInspectResult.revealed,
+              revealed: inspectLabel(t, view.you.lastInspectResult),
             })}
           </p>
         )}
@@ -112,7 +145,7 @@ function DiscussionView({ view }: { view: SanitizedGameState }) {
     >
       <ul className="scroll-stack space-y-2">
         {view.players
-          .filter((p) => !p.isMaster)
+          .filter((p) => !p.isMaster && !p.isQueued)
           .map((p) => (
             <li
               key={p.id}
@@ -126,6 +159,7 @@ function DiscussionView({ view }: { view: SanitizedGameState }) {
             </li>
           ))}
       </ul>
+      <QueuedList view={view} />
     </Shell>
   );
 }
@@ -134,11 +168,11 @@ function TribunalView({ view }: { view: SanitizedGameState }) {
   const { t } = useTranslation();
   const remaining = useServerCountdown(view.phaseEndsAt, view.serverNow);
   const me = view.players.find((p) => p.id === view.you.playerId);
-  const canVote = me?.isAlive && !me.isMaster;
+  const canVote = me?.isAlive && !me.isMaster && !me.isQueued;
   const runoff = view.tribunal?.runoffOf;
 
   const candidates = view.players.filter((p) => {
-    if (!p.isAlive || p.isMaster) return false;
+    if (!p.isAlive || p.isMaster || p.isQueued) return false;
     if (runoff) return runoff.includes(p.id);
     return p.id !== view.you.playerId;
   });
@@ -166,11 +200,7 @@ function TribunalView({ view }: { view: SanitizedGameState }) {
               <button
                 type="button"
                 disabled={!canVote || view.phase === 'BALLOT'}
-                onClick={() =>
-                  getSocket().emit('tribunal:vote', {
-                    targetPlayerId: p.id,
-                  })
-                }
+                onClick={() => emitVote(p.id)}
                 className={`touch-target flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left fluid-body ${
                   selected
                     ? 'border-[var(--nocturna-crimson)] bg-[var(--nocturna-crimson)]/20'
@@ -190,9 +220,7 @@ function TribunalView({ view }: { view: SanitizedGameState }) {
         <button
           type="button"
           className="btn-ghost mt-4 w-full"
-          onClick={() =>
-            getSocket().emit('tribunal:vote', { targetPlayerId: 'ABSTAIN' })
-          }
+          onClick={() => emitVote('ABSTAIN')}
         >
           {t('day.abstain')}
         </button>
@@ -209,31 +237,10 @@ function EndedView({ view }: { view: SanitizedGameState }) {
   return (
     <Shell
       title={t('day.endedTitle')}
-      subtitle={view.ending?.summary ?? t('day.endedFallback')}
+      subtitle={endingSummaryText(t, view.ending)}
     >
-      <ul className="scroll-stack space-y-2">
-        {view.ending?.reveal.map((r) => (
-          <li
-            key={r.playerId}
-            className="flex min-h-[var(--touch-min)] items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-4 py-3 fluid-body"
-          >
-            <span className="min-w-0">
-              <span className="block truncate">{r.displayName}</span>
-              <span className="mt-0.5 block truncate text-xs text-stone-500">
-                {r.roleName} ·{' '}
-                {t(`factions.${r.faction}`, { defaultValue: r.faction })}
-              </span>
-            </span>
-            <span
-              className={`shrink-0 ${
-                r.survived ? 'text-emerald-500' : 'text-stone-600'
-              }`}
-            >
-              {r.survived ? t('day.alive') : t('day.dead')}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <EndingReveal ending={view.ending} />
+      <QueuedList view={view} />
       {isHost && (
         <button
           type="button"

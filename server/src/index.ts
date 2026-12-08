@@ -23,6 +23,7 @@ import { Server } from 'socket.io';
 import {
   buildAdvertiseInfo,
   DEFAULT_SERVER_PORT,
+  rankLanAddresses,
   type ClientToServerEvents,
   type InterServerEvents,
   type ServerToClientEvents,
@@ -66,19 +67,38 @@ function resolveClientDist(explicit?: string): string {
   return monorepo;
 }
 
+/** Non-internal IPv4 addresses, real Wi‑Fi / Ethernet first. */
 function collectLanIps(): string[] {
-  const ips: string[] = [];
+  const entries: Array<{ name: string; address: string }> = [];
   const nets = os.networkInterfaces();
-  for (const entries of Object.values(nets)) {
-    if (!entries) continue;
-    for (const net of entries) {
+  for (const [name, list] of Object.entries(nets)) {
+    if (!list) continue;
+    for (const net of list) {
       if (net.family === 'IPv4' && !net.internal) {
-        ips.push(net.address);
+        entries.push({ name, address: net.address });
       }
     }
   }
-  return ips;
+  return rankLanAddresses(entries);
 }
+
+function firstNonEmpty(...values: Array<string | null | undefined>): string | null {
+  for (const v of values) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+/** True inside Docker / Podman, where the only NIC is the bridge network. */
+function isContainer(): boolean {
+  return fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+}
+
+const CONTAINER_ADVERTISE_WARNING =
+  'Running in a container without ADVERTISE_HOST: the QR code would point at the ' +
+  'container bridge IP, which phones cannot reach. Set ADVERTISE_HOST to the Host ' +
+  "machine's LAN IP (e.g. ADVERTISE_HOST=192.168.1.20 docker compose up) or use " +
+  'network_mode: host on Linux.';
 
 export function parseCliArgs(argv: string[] = process.argv.slice(2)): {
   port?: number;
@@ -120,12 +140,12 @@ export async function startServer(
     cli.port ??
     Number(process.env.PORT ?? DEFAULT_SERVER_PORT);
   const HOST = options.host ?? cli.host ?? process.env.HOST ?? '0.0.0.0';
-  const advertiseOverride =
-    options.advertiseHost ??
-    cli.advertiseHost ??
-    process.env.ADVERTISE_BASE ??
-    process.env.ADVERTISE_HOST ??
-    null;
+  const advertiseOverride = firstNonEmpty(
+    options.advertiseHost,
+    cli.advertiseHost,
+    process.env.ADVERTISE_BASE,
+    process.env.ADVERTISE_HOST,
+  );
 
   if (!Number.isFinite(PORT) || PORT < 1 || PORT > 65535) {
     throw new Error(`Invalid PORT: ${PORT}`);
@@ -146,7 +166,11 @@ export async function startServer(
   });
 
   const lanIps = collectLanIps();
-  const advertise = buildAdvertiseInfo(PORT, lanIps, advertiseOverride);
+  const advertise = buildAdvertiseInfo(PORT, lanIps, advertiseOverride, {
+    ranked: true,
+  });
+  const containerWarning =
+    isContainer() && !advertiseOverride ? CONTAINER_ADVERTISE_WARNING : null;
 
   app.get('/api/health', async () => ({
     ok: true,
@@ -170,6 +194,7 @@ export async function startServer(
     advertiseBase: advertise.advertiseBase,
     usedOverride: advertise.usedOverride,
     error: advertise.error ?? null,
+    warning: containerWarning,
   }));
 
   const clientDist = resolveClientDist(options.clientDist);
@@ -214,6 +239,7 @@ export async function startServer(
         ? ` (SPA from ${clientDist})`
         : ' (API only — run Vite for UI)'),
   );
+  if (containerWarning) app.log.warn(containerWarning);
   if (advertise.advertiseBase) {
     app.log.info(`Advertise (QR/join): ${advertise.advertiseBase}`);
   } else {

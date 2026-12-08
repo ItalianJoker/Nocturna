@@ -6,6 +6,8 @@
 import { BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { RoleDefinition } from '@nocturna/shared';
+import { CommitTextArea, CommitTextInput } from './CommitInput';
+import { roleText } from '../lib/roleText';
 
 interface RolesDeckGuideProps {
   deck: RoleDefinition[];
@@ -63,13 +65,15 @@ export function RolesDeckGuide({
                 {editable ? (
                   <label className="min-w-0 flex-1">
                     <span className="sr-only">{t('roles.roleName')}</span>
-                    <input
+                    <CommitTextInput
                       id={nameId}
                       className="field-input font-medium"
                       style={{ color: role.colorHex }}
                       value={role.name}
+                      maxLength={48}
+                      required
                       disabled={!editable}
-                      onChange={(e) => patch(role.id, { name: e.target.value })}
+                      onCommit={(name) => patch(role.id, { name })}
                       aria-describedby={`${descId}-hint`}
                     />
                   </label>
@@ -78,7 +82,7 @@ export function RolesDeckGuide({
                     className="truncate font-medium"
                     style={{ color: role.colorHex }}
                   >
-                    {role.name}
+                    {roleText(t, role.id, 'name', role.name)}
                   </p>
                 )}
                 <span className="shrink-0 text-xs text-stone-500">
@@ -93,13 +97,12 @@ export function RolesDeckGuide({
                   <span className="text-xs text-stone-400">
                     {t('roles.roleDescription')}
                   </span>
-                  <textarea
+                  <CommitTextArea
                     id={descId}
                     className="field-input min-h-[5.5rem] resize-y text-sm leading-snug"
                     value={role.description}
-                    onChange={(e) =>
-                      patch(role.id, { description: e.target.value })
-                    }
+                    maxLength={500}
+                    onCommit={(description) => patch(role.id, { description })}
                     rows={3}
                   />
                   <span id={`${descId}-hint`} className="text-[0.7rem] text-stone-500">
@@ -107,7 +110,9 @@ export function RolesDeckGuide({
                   </span>
                 </label>
               ) : (
-                <p className="mt-2 fluid-body text-stone-300">{role.description}</p>
+                <p className="mt-2 fluid-body text-stone-300">
+                  {roleText(t, role.id, 'description', role.description)}
+                </p>
               )}
             </li>
           );

@@ -6,6 +6,7 @@
  * client receives the same impulse at the same logical tick.
  */
 
+import type { ErrorCode } from './errors.js';
 import type {
   MasterGameState,
   PendingAction,
@@ -29,6 +30,13 @@ export function isMasterGameState(
   state: SyncStatePayload,
 ): state is MasterGameState {
   return 'masterRoster' in state && 'nightQueue' in state;
+}
+
+/** Generic ack: `error` is an {@link ErrorCode} rendered via i18n. */
+export interface AckResponse {
+  ok: boolean;
+  error?: ErrorCode;
+  errorParams?: Record<string, string | number>;
 }
 
 /** Events the client emits toward the server. */
@@ -56,43 +64,43 @@ export interface ClientToServerEvents {
   /** Rebind this socket to an existing session after reconnect. */
   'session:rebind': (
     payload: { roomId: RoomId; sessionToken: SessionToken },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host updates lobby settings. */
   'lobby:updateSettings': (
     payload: { settings: Partial<RoomSettings> },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host replaces / edits the role deck + wake schedule. */
   'lobby:updateDeck': (
     payload: { roleDeck: RoleDefinition[] },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Designate or clear the Master (ASSISTED mode). */
   'lobby:setMaster': (
     payload: { playerId: PlayerId | null },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host imports a JSON preset. */
   'lobby:importPreset': (
     payload: { preset: RolePreset },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host starts role distribution. */
   'game:start': (
     payload: Record<string, never>,
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host advances from ROLE_REVEAL into the first night. */
   'game:beginNight': (
     payload: Record<string, never>,
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Active night actor submits their action. */
@@ -103,43 +111,43 @@ export interface ClientToServerEvents {
       /** For PASSIVE_INFO / confirm-only wakes. */
       confirm?: boolean;
     },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Master forces the current night micro-turn to advance. */
   'master:forceAdvance': (
     payload: Record<string, never>,
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Master pauses or resumes the active timer. */
   'master:setPaused': (
     payload: { paused: boolean },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Master cancels a pending night action before dawn flush. */
   'master:cancelAction': (
     payload: { actionId: string },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Master opens discussion / tribunal manually in ASSISTED mode. */
   'master:setPhase': (
     payload: { phase: 'DISCUSSION' | 'TRIBUNAL' | 'NIGHT' },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Cast a tribunal vote. */
   'tribunal:vote': (
     payload: { targetPlayerId: PlayerId | 'ABSTAIN' },
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Host requests rematch with same room + settings. */
   'game:rematch': (
     payload: Record<string, never>,
-    ack?: (response: { ok: boolean; error?: string }) => void,
+    ack?: (response: AckResponse) => void,
   ) => void;
 
   /** Explicit leave (clears membership if still in lobby). */
@@ -149,20 +157,18 @@ export interface ClientToServerEvents {
   ) => void;
 }
 
-export interface RoomCreateAck {
-  ok: boolean;
+export interface RoomCreateAck extends AckResponse {
   roomId?: RoomId;
   playerId?: PlayerId;
   sessionToken?: SessionToken;
-  error?: string;
 }
 
-export interface RoomJoinAck {
-  ok: boolean;
+export interface RoomJoinAck extends AckResponse {
   roomId?: RoomId;
   playerId?: PlayerId;
   sessionToken?: SessionToken;
-  error?: string;
+  /** True when the match is running and the player waits for the next one. */
+  queued?: boolean;
 }
 
 /** Events the server emits toward clients. */

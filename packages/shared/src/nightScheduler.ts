@@ -237,9 +237,8 @@ function makeTurn(args: {
     resolutionBand: resolveBand(role, schedule),
     actorPlayerIds: actors.map((a) => a.id),
     durationMs: Math.max(1_000, schedule.timeMaskingDuration),
-    wakePrompt:
-      schedule.wakePrompt ??
-      `Il tuo turno: ${role.name}. Agisci in silenzio.`,
+    // Empty means "use the client's localised default prompt".
+    wakePrompt: schedule.wakePrompt ?? '',
     passiveInfoText: schedule.passiveInfoText,
     faction,
   };

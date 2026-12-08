@@ -5,6 +5,8 @@
  */
 
 import { createDefaultPartyDeck } from './defaultRoles.js';
+import { normalizeRoleEffect } from './roleEffects.js';
+import { roleWinSide, winConditionForSide } from './winConditions.js';
 import type {
   ActionType,
   Faction,
@@ -13,6 +15,7 @@ import type {
   WakeFrequency,
   WakeSchedule,
   WinCondition,
+  WinSide,
 } from './types.js';
 
 const FACTIONS = new Set<Faction>([
@@ -53,6 +56,8 @@ const RESOLUTION_BANDS = new Set<ResolutionBand>([
 ]);
 
 const INSPECT_REVEALS = new Set(['FACTION', 'ROLE'] as const);
+
+const WIN_SIDES = new Set<WinSide>(['VILLAGE', 'IMPOSTORS']);
 
 /** Lucide icon names used by RoleReveal (unknown names fall back to Users). */
 const ICON_NAMES = new Set([
@@ -178,8 +183,15 @@ export function sanitizeRoleDefinition(raw: unknown): RoleDefinition | null {
   if (INSPECT_REVEALS.has(o.inspectReveals as 'FACTION' | 'ROLE')) {
     role.inspectReveals = o.inspectReveals as 'FACTION' | 'ROLE';
   }
+  if (WIN_SIDES.has(o.winsWith as WinSide)) {
+    role.winsWith = o.winsWith as WinSide;
+  }
 
-  return role;
+  // Team roles always carry their team's condition; independents keep theirs.
+  const side = roleWinSide(role);
+  if (side) role.winCondition = winConditionForSide(side);
+
+  return normalizeRoleEffect(role);
 }
 
 /**
@@ -221,6 +233,7 @@ export const ROLE_DECK_LIMITS = {
 
 export const ROLE_ENUMS = {
   factions: [...FACTIONS] as Faction[],
+  winSides: [...WIN_SIDES] as WinSide[],
   winConditions: [...WIN_CONDITIONS] as WinCondition[],
   frequencies: [...FREQUENCIES] as WakeFrequency[],
   actionTypes: [...ACTION_TYPES] as ActionType[],

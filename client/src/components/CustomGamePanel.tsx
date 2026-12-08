@@ -8,16 +8,29 @@ import { Minus, Plus, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   DEFAULT_ROLE_DECK,
+  MIN_PLAYERS,
   ROLE_ENUMS,
-  deckSeatTotal,
+  checkDealReadiness,
+  effectsForAction,
+  roleWinSide,
+  winConditionForSide,
+  withRoleEffect,
   type ActionType,
   type Faction,
-  type ResolutionBand,
   type RoleDefinition,
+  type RoleEffect,
   type WakeFrequency,
-  type WinCondition,
+  type WinSide,
 } from '@nocturna/shared';
 import { FieldHelp } from './FieldHelp';
+import { CommitNumberInput } from './CommitInput';
+import { roleText } from '../lib/roleText';
+
+/** Factions offered for custom roles (how they look to investigations). */
+const CUSTOM_FACTIONS: Faction[] = ['VILLAGE', 'IMPOSTORS', 'NEUTRAL'];
+
+/** ON_TRIGGER needs a Master call that the engine does not expose yet. */
+const CUSTOM_FREQUENCIES = ROLE_ENUMS.frequencies.filter((f) => f !== 'ON_TRIGGER');
 
 interface CustomGamePanelProps {
   deck: RoleDefinition[];
@@ -50,30 +63,8 @@ function slugifyRoleId(name: string): string {
   return `${stem}_${suffix}`.slice(0, 64);
 }
 
-function inferBandAndFlags(actionType: ActionType): {
-  resolutionBand?: ResolutionBand;
-  grantsProtection?: boolean;
-  isLethal?: boolean;
-  inspectReveals?: 'FACTION' | 'ROLE';
-} {
-  switch (actionType) {
-    case 'FACTION_VOTE':
-      return { resolutionBand: 'ATTACK', isLethal: true };
-    case 'INSPECT_TARGET':
-      return { resolutionBand: 'INVESTIGATION', inspectReveals: 'FACTION' };
-    case 'SINGLE_TARGET':
-      return { resolutionBand: 'PROTECTION', grantsProtection: true };
-    default:
-      return {};
-  }
-}
-
-function catalogLabel(
-  id: string,
-  fallbackName: string,
-  t: (key: string, opts?: { defaultValue?: string }) => string,
-): string {
-  return t(`roles.${id}.name`, { defaultValue: fallbackName });
+function defaultSideFor(faction: Faction): WinSide {
+  return faction === 'IMPOSTORS' ? 'IMPOSTORS' : 'VILLAGE';
 }
 
 export function CustomGamePanel({
@@ -83,13 +74,15 @@ export function CustomGamePanel({
   disabled,
 }: CustomGamePanelProps) {
   const { t } = useTranslation();
-  const seatTotal = deckSeatTotal(deck);
-  const match =
-    playerCount > 0 && seatTotal === playerCount
-      ? 'ok'
-      : seatTotal < playerCount
-        ? 'short'
-        : 'over';
+  const readiness = checkDealReadiness(deck, playerCount);
+  const seatTotal = readiness.seats;
+  const match = !readiness.ok
+    ? readiness.error === 'notEnoughCards'
+      ? 'short'
+      : 'blocked'
+    : readiness.willTrim
+      ? 'over'
+      : 'ok';
 
   const missingCatalog = useMemo(() => {
     const present = new Set(deck.map((r) => r.id));
@@ -100,12 +93,11 @@ export function CustomGamePanel({
   const [showCreator, setShowCreator] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customFaction, setCustomFaction] = useState<Faction>('VILLAGE');
+  const [customWinsWith, setCustomWinsWith] = useState<WinSide>('VILLAGE');
   const [customDesc, setCustomDesc] = useState('');
   const [customFreq, setCustomFreq] = useState<WakeFrequency>('EVERY_NIGHT');
   const [customAction, setCustomAction] = useState<ActionType>('NONE');
-  const [customWin, setCustomWin] = useState<WinCondition>(
-    'ELIMINATE_ALL_IMPOSTORS',
-  );
+  const [customEffect, setCustomEffect] = useState<RoleEffect>('NONE');
   const [customPriority, setCustomPriority] = useState(50);
   const [customCount, setCustomCount] = useState(1);
   const [customIcon, setCustomIcon] = useState('Sparkles');
@@ -130,7 +122,9 @@ export function CustomGamePanel({
     const template = DEFAULT_ROLE_DECK.find((r) => r.id === addRoleId);
     if (!template) return;
     if (deck.some((r) => r.id === addRoleId)) return;
-    const localizedName = catalogLabel(template.id, template.name, t);
+    const localizedName = t(`roles.${template.id}.name`, {
+      defaultValue: template.name,
+    });
     const localizedDesc = t(`roles.${template.id}.description`, {
       defaultValue: template.description,
     });
@@ -159,10 +153,9 @@ export function CustomGamePanel({
       setCreatorError(t('lobby.customRoleIdClash'));
       return;
     }
-    const flags = inferBandAndFlags(customAction);
     const colorHex =
       DEFAULT_COLORS[deck.length % DEFAULT_COLORS.length] ?? '#C4B5A0';
-    const role: RoleDefinition = {
+    const base: RoleDefinition = {
       id,
       name: name.slice(0, 48),
       faction: customFaction,
@@ -171,7 +164,8 @@ export function CustomGamePanel({
       iconName: ROLE_ENUMS.iconNames.includes(customIcon)
         ? customIcon
         : 'Sparkles',
-      winCondition: customWin,
+      winsWith: customWinsWith,
+      winCondition: winConditionForSide(customWinsWith),
       count: Math.max(1, Math.min(20, customCount)),
       wakeSchedule: {
         frequency: customFreq,
@@ -181,33 +175,30 @@ export function CustomGamePanel({
           customAction === 'NONE' || customAction === 'PASSIVE_INFO'
             ? 0
             : 20_000,
-        ...(flags.resolutionBand
-          ? { resolutionBand: flags.resolutionBand }
-          : {}),
         ...(customAction === 'PASSIVE_INFO'
           ? { passiveInfoText: customDesc.trim().slice(0, 200) || name }
           : {}),
       },
-      ...(flags.grantsProtection ? { grantsProtection: true } : {}),
-      ...(flags.isLethal ? { isLethal: true } : {}),
-      ...(flags.inspectReveals ? { inspectReveals: flags.inspectReveals } : {}),
     };
-    onChange([...deck, role]);
+    onChange([...deck, withRoleEffect(base, customAction, customEffect)]);
     setCustomName('');
     setCustomDesc('');
     setCustomCount(1);
     setCustomPriority(50);
     setCustomAction('NONE');
+    setCustomEffect('NONE');
     setCustomFreq('EVERY_NIGHT');
     setCustomFaction('VILLAGE');
-    setCustomWin('ELIMINATE_ALL_IMPOSTORS');
+    setCustomWinsWith('VILLAGE');
     setShowCreator(false);
   };
+
+  const customEffects = effectsForAction(customAction);
 
   const matchClass =
     match === 'ok'
       ? 'border-[var(--nocturna-amber)]/40 bg-[var(--nocturna-amber)]/10 text-[var(--nocturna-amber)]'
-      : match === 'short'
+      : match === 'short' || match === 'over'
         ? 'border-amber-700/40 bg-amber-950/30 text-amber-200'
         : 'border-rose-700/40 bg-rose-950/30 text-rose-200';
 
@@ -241,7 +232,13 @@ export function CustomGamePanel({
             ? t('lobby.customCompositionOk')
             : match === 'short'
               ? t('lobby.customCompositionShort')
-              : t('lobby.customCompositionOver')}
+              : match === 'over'
+                ? t('lobby.customCompositionOver')
+                : t(`errors.${readiness.error}`, {
+                    min: MIN_PLAYERS,
+                    seats: readiness.seats,
+                    players: readiness.players,
+                  })}
         </p>
         <FieldHelp id="help-custom-composition" label={t('help.aboutOption')}>
           {t('lobby.customCompositionHelp')}
@@ -250,11 +247,12 @@ export function CustomGamePanel({
 
       <ul className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {deck.map((role) => {
-          const displayName = catalogLabel(role.id, role.name, t);
+          const displayName = roleText(t, role.id, 'name', role.name);
           const faction = t(`factions.${role.faction}`, {
             defaultValue: role.faction,
           });
           const isCustom = !DEFAULT_ROLE_DECK.some((c) => c.id === role.id);
+          const side = roleWinSide(role);
           return (
             <li
               key={role.id}
@@ -272,7 +270,12 @@ export function CustomGamePanel({
                     </span>
                   ) : null}
                 </p>
-                <p className="truncate text-xs text-stone-500">{faction}</p>
+                <p className="truncate text-xs text-stone-500">
+                  {faction}
+                  {side && side !== role.faction
+                    ? ` · ${t('lobby.customWinsWith')}: ${t(`lobby.winsWithLabel.${side}`)}`
+                    : ''}
+                </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <button
@@ -339,7 +342,7 @@ export function CustomGamePanel({
                 <option value="">{t('lobby.customAddMissingPlaceholder')}</option>
                 {missingCatalog.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {catalogLabel(r.id, r.name, t)} ·{' '}
+                    {t(`roles.${r.id}.name`, { defaultValue: r.name })} ·{' '}
                     {t(`factions.${r.faction}`)}
                   </option>
                 ))}
@@ -408,33 +411,39 @@ export function CustomGamePanel({
                 className="field-input"
                 value={customFaction}
                 disabled={disabled}
-                onChange={(e) => setCustomFaction(e.target.value as Faction)}
+                onChange={(e) => {
+                  const faction = e.target.value as Faction;
+                  setCustomFaction(faction);
+                  if (faction !== 'NEUTRAL') setCustomWinsWith(defaultSideFor(faction));
+                }}
               >
-                {ROLE_ENUMS.factions.map((f) => (
+                {CUSTOM_FACTIONS.map((f) => (
                   <option key={f} value={f}>
                     {t(`factions.${f}`)}
                   </option>
                 ))}
               </select>
+              <FieldHelp label={t('help.aboutOption')}>
+                {t('lobby.customRoleFactionHelp')}
+              </FieldHelp>
             </label>
             <label className="flex flex-col gap-1 text-xs text-stone-400">
-              {t('lobby.customRoleWin')}
+              {t('lobby.customWinsWith')}
               <select
                 className="field-input"
-                value={customWin}
+                data-testid="custom-wins-with"
+                value={customWinsWith}
                 disabled={disabled}
-                onChange={(e) =>
-                  setCustomWin(e.target.value as WinCondition)
-                }
+                onChange={(e) => setCustomWinsWith(e.target.value as WinSide)}
               >
-                {ROLE_ENUMS.winConditions.map((w) => (
-                  <option key={w} value={w}>
-                    {t(`lobby.winConditionLabel.${w}`)}
+                {ROLE_ENUMS.winSides.map((side) => (
+                  <option key={side} value={side}>
+                    {t(`lobby.winsWithLabel.${side}`)}
                   </option>
                 ))}
               </select>
               <FieldHelp label={t('help.aboutOption')}>
-                {t(`lobby.winConditionHelp.${customWin}`)}
+                {t('lobby.customWinsWithHelp')}
               </FieldHelp>
             </label>
             <label className="flex flex-col gap-1 text-xs text-stone-400">
@@ -447,7 +456,7 @@ export function CustomGamePanel({
                   setCustomFreq(e.target.value as WakeFrequency)
                 }
               >
-                {ROLE_ENUMS.frequencies.map((f) => (
+                {CUSTOM_FREQUENCIES.map((f) => (
                   <option key={f} value={f}>
                     {t(`roles.frequencyLabel.${f}`)}
                   </option>
@@ -458,11 +467,14 @@ export function CustomGamePanel({
               {t('roles.action')}
               <select
                 className="field-input"
+                data-testid="custom-action"
                 value={customAction}
                 disabled={disabled}
-                onChange={(e) =>
-                  setCustomAction(e.target.value as ActionType)
-                }
+                onChange={(e) => {
+                  const action = e.target.value as ActionType;
+                  setCustomAction(action);
+                  setCustomEffect(effectsForAction(action)[0]!);
+                }}
               >
                 {ROLE_ENUMS.actionTypes.map((a) => (
                   <option key={a} value={a}>
@@ -471,18 +483,36 @@ export function CustomGamePanel({
                 ))}
               </select>
             </label>
+            {customEffects.length > 1 && (
+              <label className="flex flex-col gap-1 text-xs text-stone-400">
+                {t('roles.effect')}
+                <select
+                  className="field-input"
+                  data-testid="custom-effect"
+                  value={customEffect}
+                  disabled={disabled}
+                  onChange={(e) => setCustomEffect(e.target.value as RoleEffect)}
+                >
+                  {customEffects.map((effect) => (
+                    <option key={effect} value={effect}>
+                      {t(`roles.effectLabel.${effect}`)}
+                    </option>
+                  ))}
+                </select>
+                <FieldHelp label={t('help.aboutOption')}>
+                  {t('roles.effectHelp')}
+                </FieldHelp>
+              </label>
+            )}
             <label className="flex flex-col gap-1 text-xs text-stone-400">
               {t('roles.callOrderHelpLabel')}
-              <input
-                type="number"
+              <CommitNumberInput
                 min={0}
                 max={999}
                 className="field-input"
                 value={customPriority}
                 disabled={disabled}
-                onChange={(e) =>
-                  setCustomPriority(Number(e.target.value) || 0)
-                }
+                onCommit={(n) => setCustomPriority(Math.round(n))}
               />
               <FieldHelp label={t('help.aboutOption')}>
                 {t('lobby.customRolePriorityHelp')}
@@ -490,16 +520,13 @@ export function CustomGamePanel({
             </label>
             <label className="flex flex-col gap-1 text-xs text-stone-400">
               {t('roles.copies')}
-              <input
-                type="number"
+              <CommitNumberInput
                 min={1}
                 max={20}
                 className="field-input"
                 value={customCount}
                 disabled={disabled}
-                onChange={(e) =>
-                  setCustomCount(Math.max(1, Number(e.target.value) || 1))
-                }
+                onCommit={(n) => setCustomCount(Math.round(n))}
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-stone-400 min-[380px]:col-span-2">

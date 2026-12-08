@@ -44,17 +44,67 @@ export function isPrivateLanIpv4(ip: string): boolean {
   return false;
 }
 
+function isLinkLocalIpv4(ip: string): boolean {
+  return ip.startsWith('169.254.');
+}
+
 /**
- * Preference order for advertised NIC addresses:
+ * Preference order for advertised NIC addresses (input order breaks ties):
  * 1. RFC1918 private (10/8, 172.16–31, 192.168)
- * 2. Other non-internal IPv4 (rare public NIC)
+ * 2. Link-local 169.254/16 (APIPA / ad-hoc hotspot)
+ * 3. Other non-internal IPv4 (rare public NIC)
  * Never returns loopback.
  */
 export function pickPreferredLanIp(candidates: string[]): string | null {
   const clean = candidates.filter((ip) => ip && !isLoopbackHost(ip));
-  const privateFirst = clean.filter(isPrivateLanIpv4);
-  if (privateFirst.length) return privateFirst[0]!;
+  const rfc1918 = clean.filter(
+    (ip) => isPrivateLanIpv4(ip) && !isLinkLocalIpv4(ip),
+  );
+  if (rfc1918.length) return rfc1918[0]!;
+  const linkLocal = clean.filter(isLinkLocalIpv4);
+  if (linkLocal.length) return linkLocal[0]!;
   return clean[0] ?? null;
+}
+
+/**
+ * Interface names of virtual / tunnel adapters that phones on the Wi‑Fi can
+ * never reach (WSL / Hyper-V, Docker, VirtualBox, VMware, VPN tunnels).
+ */
+const VIRTUAL_NIC =
+  /(vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|vbox|virtualbox|vmnet|vmware|utun|tun\d|tap\d|tailscale|zerotier|^zt|wireguard|^wg\d|nordlynx|^ham)/i;
+const PHYSICAL_NIC = /^(en|eth|wl|wlan|wi-?fi|ethernet|wlp|enp|eno)/i;
+
+/** Network interface entry as produced by `os.networkInterfaces()`. */
+export interface LanInterfaceAddress {
+  name: string;
+  address: string;
+}
+
+/**
+ * Orders non-loopback IPv4 addresses so the real Wi‑Fi / Ethernet NIC comes
+ * first and virtual adapters / link-local addresses come last.
+ */
+export function rankLanAddresses(entries: LanInterfaceAddress[]): string[] {
+  const score = ({ name, address }: LanInterfaceAddress) => {
+    let s = 0;
+    if (VIRTUAL_NIC.test(name)) s += 100;
+    if (isLinkLocalIpv4(address)) s += 50;
+    else if (!isPrivateLanIpv4(address)) s += 20;
+    if (PHYSICAL_NIC.test(name)) s -= 10;
+    return s;
+  };
+  const seen = new Set<string>();
+  return entries
+    .filter((e) => e.address && !isLoopbackHost(e.address))
+    .map((e, i) => ({ e, i, s: score(e) }))
+    .sort((a, b) => a.s - b.s || a.i - b.i)
+    .map(({ e }) => e.address)
+    .filter((ip) => (seen.has(ip) ? false : (seen.add(ip), true)));
+}
+
+/** True when an interface name looks like a virtual / tunnel adapter. */
+export function isVirtualInterfaceName(name: string): boolean {
+  return VIRTUAL_NIC.test(name);
 }
 
 export interface AdvertiseInfo {
@@ -80,14 +130,19 @@ export interface AdvertiseInfo {
  * @param port - Listening port (must match the bound server).
  * @param lanIps - Non-loopback IPs discovered on the Host.
  * @param overrideBaseOrHost - Full base `http://host:port` or bare hostname/IP.
+ * @param options.ranked - `lanIps` is already ordered by {@link rankLanAddresses}.
  */
 export function buildAdvertiseInfo(
   port: number,
   lanIps: string[],
   overrideBaseOrHost?: string | null,
+  options: { ranked?: boolean } = {},
 ): AdvertiseInfo {
   const filtered = lanIps.filter((ip) => !isLoopbackHost(ip));
-  const preferredIp = pickPreferredLanIp(filtered);
+  // Ranked input (see rankLanAddresses) already encodes NIC preference.
+  const preferredIp = options.ranked
+    ? (filtered[0] ?? null)
+    : pickPreferredLanIp(filtered);
 
   const override = overrideBaseOrHost?.trim();
   if (override) {

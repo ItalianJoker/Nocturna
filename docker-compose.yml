@@ -14,7 +14,14 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "${NOCTURNA_PORT:-3001}"
-      # Optional: force advertised join host (LAN IP or public hostname). Never localhost.
-      # ADVERTISE_HOST: "192.168.1.20"
+      # Inside the bridge network the container only sees its own 172.x IP, which
+      # phones cannot reach. Pass the Host machine's LAN IP (never localhost):
+      #   ADVERTISE_HOST=192.168.1.20 docker compose up --build
+      # or a full base (e.g. behind a reverse proxy): ADVERTISE_BASE=http://nocturna.lan:8080
+      ADVERTISE_HOST: "${ADVERTISE_HOST:-}"
+      ADVERTISE_BASE: "${ADVERTISE_BASE:-}"
       NODE_ENV: production
     restart: unless-stopped
+    # Linux only: share the Host network so the server sees the real LAN IP and
+    # no ADVERTISE_HOST is needed. Remove `ports:` above when enabling this.
+    # network_mode: host

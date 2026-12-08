@@ -8,6 +8,7 @@ import {
   isLoopbackHost,
   isPrivateLanIpv4,
   pickPreferredLanIp,
+  rankLanAddresses,
   validateJoinUrlForQr,
 } from './lanAdvertise.js';
 
@@ -41,6 +42,29 @@ describe('lanAdvertise', () => {
     assert.equal(pickPreferredLanIp(['127.0.0.1', '10.1.1.1']), '10.1.1.1');
     assert.equal(pickPreferredLanIp(['8.8.8.8']), '8.8.8.8');
     assert.equal(pickPreferredLanIp([]), null);
+  });
+
+  it('prefers RFC1918 over link-local 169.254', () => {
+    assert.equal(
+      pickPreferredLanIp(['169.254.3.4', '192.168.1.7']),
+      '192.168.1.7',
+    );
+    assert.equal(pickPreferredLanIp(['169.254.3.4', '8.8.8.8']), '169.254.3.4');
+  });
+
+  it('ranks the real Wi-Fi ahead of WSL / Docker / VirtualBox adapters', () => {
+    const ranked = rankLanAddresses([
+      { name: 'vEthernet (WSL)', address: '172.20.48.1' },
+      { name: 'docker0', address: '172.17.0.1' },
+      { name: 'VirtualBox Host-Only Network', address: '192.168.56.1' },
+      { name: 'Ethernet 2', address: '169.254.10.1' },
+      { name: 'Wi-Fi', address: '192.168.1.42' },
+      { name: 'lo', address: '127.0.0.1' },
+    ]);
+    assert.equal(ranked[0], '192.168.1.42');
+    assert.equal(pickPreferredLanIp(ranked), '192.168.1.42');
+    assert.ok(!ranked.includes('127.0.0.1'));
+    assert.ok(ranked.indexOf('169.254.10.1') < ranked.indexOf('172.17.0.1'));
   });
 
   it('builds advertise base with port and never loopback', () => {

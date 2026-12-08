@@ -6,6 +6,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SanitizedGameState } from '@nocturna/shared';
 import { getSocket } from '../lib/socket';
+import { errorText } from '../lib/errors';
+import { roleText } from '../lib/roleText';
+import { useAppStore } from '../store/appStore';
 import { formatMs, useServerCountdown } from '../hooks/useServerCountdown';
 
 interface NightScreenProps {
@@ -16,10 +19,26 @@ export function NightScreen({ view }: NightScreenProps) {
   const { t } = useTranslation();
   const night = view.night;
   const remaining = useServerCountdown(view.phaseEndsAt, view.serverNow);
-  const [selected, setSelected] = useState<string | null>(null);
+  const setToast = useAppStore((s) => s.setToast);
+  const turnId = night?.currentTurn?.turnId ?? null;
+  const [selection, setSelection] = useState<{ turnId: string | null; id: string | null }>({
+    turnId: null,
+    id: null,
+  });
+  const selected = selection.turnId === turnId ? selection.id : null;
+  const setSelected = (id: string) => setSelection({ turnId, id });
   const [busy, setBusy] = useState(false);
 
   const isAwake = night?.isAwake && night.currentTurn;
+  const turn = night?.currentTurn ?? null;
+  const roleName = turn ? roleText(t, turn.roleId, 'name', turn.roleName) : '';
+  const wakePrompt = turn
+    ? roleText(t, turn.roleId, 'wakePrompt', turn.wakePrompt) ||
+      t('night.defaultPrompt', { role: roleName })
+    : '';
+  const passiveInfo = turn
+    ? roleText(t, turn.roleId, 'passiveInfoText', turn.passiveInfoText)
+    : '';
 
   const submit = (targetPlayerId?: string | null, confirm?: boolean) => {
     if (!night?.currentTurn || busy || night.currentTurn.hasSubmitted) return;
@@ -31,7 +50,11 @@ export function NightScreen({ view }: NightScreenProps) {
         targetPlayerId: targetPlayerId ?? undefined,
         confirm,
       },
-      () => setBusy(false),
+      (res) => {
+        setBusy(false);
+        // Errors are shown only to this (awake) player and never at full brightness.
+        if (!res?.ok) setToast({ level: 'warn', message: errorText(res, t) });
+      },
     );
   };
 
@@ -63,15 +86,13 @@ export function NightScreen({ view }: NightScreenProps) {
       ) : (
         <div className="animate-rise flex min-h-0 flex-1 flex-col">
           <p className="fluid-label text-zinc-700">
-            {t('night.awake', { role: night!.currentTurn!.roleName })}
+            {t('night.awake', { role: roleName })}
           </p>
           <h1 className="font-display night-active-text mt-3 fluid-title leading-tight">
-            {night!.currentTurn!.wakePrompt}
+            {wakePrompt}
           </h1>
-          {night!.currentTurn!.passiveInfoText && (
-            <p className="mt-4 fluid-body text-zinc-700">
-              {night!.currentTurn!.passiveInfoText}
-            </p>
+          {passiveInfo && (
+            <p className="mt-4 fluid-body text-zinc-700">{passiveInfo}</p>
           )}
 
           {night!.currentTurn!.hasSubmitted ? (
@@ -97,7 +118,10 @@ export function NightScreen({ view }: NightScreenProps) {
                           }`}
                           onClick={() => setSelected(tgt.id)}
                         >
-                          <span className="truncate pr-2">{tgt.displayName}</span>
+                          <span className="truncate pr-2">
+                            {tgt.displayName}
+                            {tgt.id === view.you.playerId ? ` ${t('night.youSuffix')}` : ''}
+                          </span>
                           {night!.currentTurn!.actionType === 'FACTION_VOTE' &&
                             tally > 0 && (
                               <span className="shrink-0 text-xs text-zinc-600">

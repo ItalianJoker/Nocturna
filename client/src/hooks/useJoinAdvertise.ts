@@ -22,6 +22,8 @@ export interface HostInfoResponse {
   advertiseBase: string | null;
   usedOverride: boolean;
   error: string | null;
+  /** Set when the server runs in a container without an advertise override. */
+  warning?: string | null;
 }
 
 export interface JoinAdvertise {
@@ -30,6 +32,10 @@ export interface JoinAdvertise {
   base: string | null;
   port: number | null;
   error: string | null;
+  /** Every non-loopback join base the Host can be reached on (picker). */
+  lanUrls: string[];
+  /** True when the server is containerised without ADVERTISE_HOST. */
+  containerWarning: boolean;
   refresh: () => void;
 }
 
@@ -44,6 +50,8 @@ export function useJoinAdvertise(): JoinAdvertise {
   const [base, setBase] = useState<string | null>(null);
   const [port, setPort] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lanUrls, setLanUrls] = useState<string[]>([]);
+  const [containerWarning, setContainerWarning] = useState(false);
 
   const refresh = useCallback(() => {
     setLoading(true);
@@ -53,6 +61,10 @@ export function useJoinAdvertise(): JoinAdvertise {
         if (!res.ok) throw new Error(`host-info ${res.status}`);
         const data = (await res.json()) as HostInfoResponse;
         setPort(data.port);
+        setLanUrls(
+          (data.lanUrls ?? []).filter((u) => !validateJoinUrlForQr(u)),
+        );
+        setContainerWarning(!!data.warning);
         if (data.advertiseBase) {
           const bad = validateJoinUrlForQr(data.advertiseBase);
           if (bad) {
@@ -111,7 +123,7 @@ export function useJoinAdvertise(): JoinAdvertise {
     refresh();
   }, [refresh]);
 
-  return { loading, base, port, error, refresh };
+  return { loading, base, port, error, lanUrls, containerWarning, refresh };
 }
 
 /** Builds `http://lan:port/?pin=NNNNNN` — never loopback. */

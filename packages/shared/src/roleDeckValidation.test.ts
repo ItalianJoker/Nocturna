@@ -73,7 +73,7 @@ describe('sanitizeRoleDefinition', () => {
     assert.equal(role!.wakeSchedule.resolutionBand, undefined);
   });
 
-  it('honours boolean flags and inspectReveals', () => {
+  it('honours boolean flags and drops flags that do not fit the action', () => {
     const role = sanitizeRoleDefinition({
       id: 'guard_like',
       name: 'Guard',
@@ -91,8 +91,87 @@ describe('sanitizeRoleDefinition', () => {
     assert.ok(role);
     assert.equal(role!.grantsProtection, true);
     assert.equal(role!.isLethal, undefined);
-    assert.equal(role!.inspectReveals, 'ROLE');
+    assert.equal(role!.inspectReveals, undefined);
     assert.equal(role!.wakeSchedule.resolutionBand, 'PROTECTION');
+  });
+
+  it('keeps inspectReveals for inspections and re-derives a stale band', () => {
+    const role = sanitizeRoleDefinition({
+      id: 'seer_like',
+      name: 'Seer',
+      grantsProtection: true,
+      inspectReveals: 'ROLE',
+      wakeSchedule: {
+        frequency: 'EVERY_NIGHT',
+        actionType: 'INSPECT_TARGET',
+        priority: 20,
+        timeMaskingDuration: 20_000,
+        resolutionBand: 'PROTECTION',
+      },
+    });
+    assert.equal(role!.inspectReveals, 'ROLE');
+    assert.equal(role!.grantsProtection, undefined);
+    assert.equal(role!.wakeSchedule.resolutionBand, 'INVESTIGATION');
+  });
+
+  it('lets a custom single-target role kill', () => {
+    const role = sanitizeRoleDefinition({
+      id: 'custom_knife',
+      name: 'Knife',
+      faction: 'IMPOSTORS',
+      isLethal: true,
+      wakeSchedule: {
+        frequency: 'EVERY_NIGHT',
+        actionType: 'SINGLE_TARGET',
+        priority: 36,
+        timeMaskingDuration: 20_000,
+      },
+    });
+    assert.equal(role!.isLethal, true);
+    assert.equal(role!.wakeSchedule.resolutionBand, 'ATTACK');
+  });
+
+  it('turns a flagless single-target role into a protector, never a no-op', () => {
+    const role = sanitizeRoleDefinition({
+      id: 'custom_lamp',
+      name: 'Lamp',
+      wakeSchedule: {
+        frequency: 'EVERY_NIGHT',
+        actionType: 'SINGLE_TARGET',
+        priority: 11,
+        timeMaskingDuration: 20_000,
+        resolutionBand: 'DELAYED',
+      },
+    });
+    assert.equal(role!.grantsProtection, true);
+    assert.equal(role!.wakeSchedule.resolutionBand, 'PROTECTION');
+  });
+
+  it('stores "Vince con" and aligns the win condition with it', () => {
+    const shadowAlly = sanitizeRoleDefinition({
+      id: 'custom_mole',
+      name: 'Mole',
+      faction: 'NEUTRAL',
+      winsWith: 'IMPOSTORS',
+      winCondition: 'LAST_SURVIVOR',
+    });
+    assert.equal(shadowAlly!.winsWith, 'IMPOSTORS');
+    assert.equal(shadowAlly!.winCondition, 'EQUAL_OR_GREATER_THAN_VILLAGERS');
+
+    const villageRole = sanitizeRoleDefinition({
+      id: 'custom_lantern',
+      name: 'Lantern',
+      faction: 'VILLAGE',
+      winCondition: 'LAST_SURVIVOR',
+    });
+    assert.equal(villageRole!.winCondition, 'ELIMINATE_ALL_IMPOSTORS');
+
+    const bogus = sanitizeRoleDefinition({
+      id: 'custom_x',
+      name: 'X',
+      winsWith: 'EVERYONE',
+    });
+    assert.equal(bogus!.winsWith, undefined);
   });
 });
 

@@ -29,7 +29,7 @@
     "blurb": "Nocturna in plain language — for Host and players.",
     "goal": {
       "title": "Goal",
-      "body": "Two main sides play (plus optional Lone / Neutral roles).\n\n• Village wins when no Shadows remain alive.\n• Shadows win when their living members equal or outnumber living Villagers.\n• A Lone or Neutral with a “last survivor” goal wins only if they are the last one alive.\n\nKeep your role card hidden. You may lie out loud; never show your private phone screen."
+      "body": "Two teams play: Village and Shadows (plus optional Lone / Neutral roles).\n\n• Village wins when no Shadows remain alive.\n• Shadows win when their living members equal or outnumber everyone else alive.\n• When a team wins, all of its members win — fallen ones too. Each role wins with the team shown in “Wins with”.\n• A Lone role with a “last survivor” goal wins only if they are the last one alive; it never blocks or steals a team win.\n\nKeep your role card hidden. You may lie out loud; never show your private phone screen."
     },
     "phases": {
       "title": "Phases",
@@ -88,8 +88,6 @@
     "ballotSec": "Ballot reveal (seconds)",
     "assistedMult": "Master timer multiplier",
     "assistedMultHelp": "In Master-assisted mode, soft timers can run longer (duration × this factor) so the Master has time to narrate. Automated mode ignores this.",
-    "allowLateJoin": "Allow late join",
-    "allowLateJoinHelp": "If on, players may still enter the PIN after the game started — they join as spectators without a dealt role.",
     "modeHelp": "Automated narrator: the server calls night turns on a timer. Assisted Master: a Master advances turns and sees the God-View.",
     "export": "Export",
     "import": "Import",
@@ -118,7 +116,7 @@
     "customComposition": "{{seats}} role copies · {{players}} players at the table",
     "customCompositionOk": "Composition matches the table — ready to deal.",
     "customCompositionShort": "Too few copies for everyone — add roles or raise counts.",
-    "customCompositionOver": "More copies than players — lower some counts before dealing.",
+    "customCompositionOver": "More copies than players: excess copies are discarded proportionally when dealing, always keeping at least one Shadow.",
     "customCompositionHelp": "Only non-Master seats need a role. The Host deals exactly as many role copies as there are playing seats.",
     "customBadge": "custom",
     "customIncrease": "Add one copy",
@@ -131,7 +129,7 @@
     "customAddMissingPlaceholder": "Choose a role…",
     "customAddMissingAction": "Add to deck",
     "customRoleTitle": "Create a custom role",
-    "customRoleHelp": "Name, faction, description, and wake basics — same engine fields as catalog roles. Saved with the room deck and included in Export/Import.",
+    "customRoleHelp": "Name, faction, “Wins with”, description and wake basics — same engine fields as catalog roles. Saved with the room deck and included in Export/Import.",
     "customRoleShow": "Show form",
     "customRoleHide": "Hide form",
     "customRoleName": "Role name",
@@ -140,23 +138,10 @@
     "customRoleIdClash": "That role is already in the deck — rename slightly and try again.",
     "customRoleDescription": "Description",
     "customRoleDescriptionPlaceholder": "What this role does during the night…",
-    "customRoleFaction": "Faction",
-    "customRoleWin": "How they win",
+    "customRoleFaction": "Faction (as seen by investigations)",
     "customRolePriorityHelp": "Lower number = woken earlier in the night (call order).",
     "customRoleIcon": "Icon",
     "customRoleCreate": "Add custom role",
-    "winConditionLabel": {
-      "ELIMINATE_ALL_IMPOSTORS": "Win with the Village",
-      "EQUAL_OR_GREATER_THAN_VILLAGERS": "Shadows equal or outnumber the Village",
-      "LAST_SURVIVOR": "Last one alive",
-      "CUSTOM_SURVIVE": "Survive until the end"
-    },
-    "winConditionHelp": {
-      "ELIMINATE_ALL_IMPOSTORS": "Wins with the Village when the last Shadow falls.",
-      "EQUAL_OR_GREATER_THAN_VILLAGERS": "Wins with the Shadows when they equal or outnumber living Villagers.",
-      "LAST_SURVIVOR": "Wins alone as the last living player.",
-      "CUSTOM_SURVIVE": "Wins if still alive when another faction’s terminal condition fires."
-    },
     "iconLabel": {
       "Users": "Crowd",
       "Shield": "Shield",
@@ -180,25 +165,95 @@
       "Flame": "Flame"
     },
     "recommended": {
-      "table6": { "title": "6 — Small night", "blurb": "1 Shadow · Keeper · Oracle" },
-      "table7": { "title": "7 — Twin shadows", "blurb": "2 Shadows enter" },
-      "table8": { "title": "8 — Classic village", "blurb": "Balanced starter" },
-      "table9": { "title": "9 — Echo", "blurb": "Echo joins" },
-      "table10": { "title": "10 — First shield", "blurb": "Bulwark joins" },
-      "table11": { "title": "11 — Moonseer", "blurb": "Moonseer opens" },
-      "table12": { "title": "12 — Threshold", "blurb": "3 hunters · Threshold" },
-      "table13": { "title": "13 — Wanderer", "blurb": "Lone Wanderer" },
-      "table14": { "title": "14 — Night Arbiter", "blurb": "Night Arbiter joins" },
-      "table15": { "title": "15 — Simulacrum", "blurb": "Hidden Shadow ally" },
-      "table16": { "title": "16 — Cleaver", "blurb": "Village Cleaver" },
-      "table17": { "title": "17 — Raven", "blurb": "Raven whispers" },
-      "table18": { "title": "18 — Bonds", "blurb": "Bond pair" },
-      "table19": { "title": "19 — Twilight", "blurb": "Twilight dual face" },
-      "table20": { "title": "20 — Talon", "blurb": "Talon on even nights" },
-      "table21": { "title": "21 — Vigil", "blurb": "Vigil watches" },
-      "table22": { "title": "22 — Cold Flame", "blurb": "Cold Flame on night 1" },
-      "table23": { "title": "23 — Crossroads", "blurb": "Crossroads joins" },
-      "table24": { "title": "24 — Full night", "blurb": "Invoker + full cast" }
+      "table6": {
+        "title": "6 — Small night",
+        "blurb": "1 Shadow · Keeper · Oracle"
+      },
+      "table7": {
+        "title": "7 — Twin shadows",
+        "blurb": "2 Shadows enter"
+      },
+      "table8": {
+        "title": "8 — Classic village",
+        "blurb": "Balanced starter"
+      },
+      "table9": {
+        "title": "9 — Echo",
+        "blurb": "Echo joins"
+      },
+      "table10": {
+        "title": "10 — First shield",
+        "blurb": "Bulwark joins"
+      },
+      "table11": {
+        "title": "11 — Moonseer",
+        "blurb": "Moonseer opens"
+      },
+      "table12": {
+        "title": "12 — Threshold",
+        "blurb": "3 hunters · Threshold"
+      },
+      "table13": {
+        "title": "13 — Wanderer",
+        "blurb": "Lone Wanderer"
+      },
+      "table14": {
+        "title": "14 — Night Arbiter",
+        "blurb": "Night Arbiter joins"
+      },
+      "table15": {
+        "title": "15 — Simulacrum",
+        "blurb": "Hidden Shadow ally"
+      },
+      "table16": {
+        "title": "16 — Cleaver",
+        "blurb": "Village Cleaver"
+      },
+      "table17": {
+        "title": "17 — Raven",
+        "blurb": "Raven whispers"
+      },
+      "table18": {
+        "title": "18 — Bonds",
+        "blurb": "Bond pair"
+      },
+      "table19": {
+        "title": "19 — Twilight",
+        "blurb": "Twilight dual face"
+      },
+      "table20": {
+        "title": "20 — Talon",
+        "blurb": "Talon on even nights"
+      },
+      "table21": {
+        "title": "21 — Vigil",
+        "blurb": "Vigil watches"
+      },
+      "table22": {
+        "title": "22 — Cold Flame",
+        "blurb": "Cold Flame on night 1"
+      },
+      "table23": {
+        "title": "23 — Crossroads",
+        "blurb": "Crossroads joins"
+      },
+      "table24": {
+        "title": "24 — Full night",
+        "blurb": "Invoker + full cast"
+      }
+    },
+    "lateJoinInfo": "Anyone who joins with the PIN after the deal is queued and plays from the next rematch.",
+    "dealBlockedTitle": "Cannot deal yet",
+    "lanUrlPicker": "Address in the QR",
+    "lanUrlPickerHelp": "If phones cannot open the QR, try another address: it must be the one on the Wi‑Fi network the phones use.",
+    "containerWarning": "The server runs in a container without ADVERTISE_HOST: the QR points to an internal IP phones cannot reach. Set ADVERTISE_HOST to the Host computer’s LAN IP (see README).",
+    "importParseFailed": "Unreadable preset file: it must be a JSON exported by Nocturna.",
+    "customRoleFactionHelp": "This is what the Oracle and faction investigators learn. It does not decide who wins: use “Wins with” for that.",
+    "customWinsWith": "Wins with",
+    "customWinsWithHelp": "The team this role wins with. If that team wins, so does this role — even if it has already fallen. It also counts on that side when comparing Shadows against everyone else.",
+    "winsWithLabel": {
+      "VILLAGE": "Village",
+      "IMPOSTORS": "Shadows"
     }
   },
   "roles": {
@@ -257,43 +312,56 @@
     },
     "guardia": {
       "name": "Keeper",
-      "description": "Village. Each night choose one living player to protect. If Shadows attack them that night, they survive until dawn."
+      "description": "Village. Each night choose one living player to protect. If Shadows attack them that night, they survive until dawn.",
+      "wakePrompt": "Who do you shelter tonight?"
     },
     "baluardo": {
       "name": "Bulwark",
-      "description": "Village. Only on night 1 may you shield one living player. From night 2 on, you do not wake."
+      "description": "Village. Only on night 1 may you shield one living player. From night 2 on, you do not wake.",
+      "wakePrompt": "First night: who do you protect?"
     },
     "oracolo": {
       "name": "Oracle",
-      "description": "Village. Each night investigate one living player. At dawn you learn only Village or Shadows — not the exact role."
+      "description": "Village. Each night investigate one living player. At dawn you learn only Village or Shadows — not the exact role.",
+      "wakePrompt": "Who do you want to read in the night?"
     },
     "lunavista": {
       "name": "Moonseer",
-      "description": "Village. You wake on odd nights only (1, 3, 5…). Investigate one living player and learn their exact role at dawn."
+      "description": "Village. You wake on odd nights only (1, 3, 5…). Investigate one living player and learn their exact role at dawn.",
+      "wakePrompt": "Odd nights: who do you scan under the moon?"
     },
     "veglia": {
       "name": "Vigil",
-      "description": "Village. You pick no targets: at night you only receive a short message. You win with the Village."
+      "description": "Village. You pick no targets: at night you only receive a short message. You win with the Village.",
+      "wakePrompt": "Listen to the night.",
+      "passiveInfoText": "The Vigil stays still. No action required."
     },
     "eco": {
       "name": "Echo",
-      "description": "Village. You wake on even nights. You receive a message that recalls who fell at the day’s tribunal."
+      "description": "Village. You wake on even nights. You receive a message that recalls who fell at the day’s tribunal.",
+      "wakePrompt": "Listen to the echo.",
+      "passiveInfoText": "Think of who was eliminated during the day. No action to choose."
     },
     "legame": {
       "name": "Bond",
-      "description": "Village. Always add two copies. Only on night 1 the two Bonds recognise each other. You win with the Village."
+      "description": "Village. Always add two copies. Only on night 1 the two Bonds recognise each other. You win with the Village.",
+      "wakePrompt": "Find each other in silence.",
+      "passiveInfoText": "The Bonds recognise each other. Then close your eyes — no other action."
     },
     "ombra": {
       "name": "Shadow",
-      "description": "Shadows. At night you vote with other living Shadows on one victim to eliminate by dawn. You win when Shadows equal or outnumber living Villagers."
+      "description": "Shadows. At night you vote with other living Shadows on one victim to eliminate by dawn. You win when Shadows equal or outnumber living Villagers.",
+      "wakePrompt": "The Shadows hunt. Agree on a victim."
     },
     "caccianotte": {
       "name": "Night-hunter",
-      "description": "Shadows. Like Shadow: at night you vote with the pack on the same victim. Same win condition as the Shadows."
+      "description": "Shadows. Like Shadow: at night you vote with the pack on the same victim. Same win condition as the Shadows.",
+      "wakePrompt": "Agree with the Shadows: who disappears tonight?"
     },
     "artiglio": {
       "name": "Talon",
-      "description": "Shadows. On even nights you strike alone (in addition to the pack vote): choose one living player to cut down. You win with the Shadows."
+      "description": "Shadows. On even nights you strike alone (in addition to the pack vote): choose one living player to cut down. You win with the Shadows.",
+      "wakePrompt": "Even nights: who do you strike in silence?"
     },
     "simulacro": {
       "name": "Simulacrum",
@@ -301,40 +369,62 @@
     },
     "vagabondo": {
       "name": "Wanderer",
-      "description": "Lone. You win only if you are the last player alive. You have no pack-hunt action."
+      "description": "Lone. You win only if you are the last player alive. You have no pack-hunt action.",
+      "wakePrompt": "Listen to the silence.",
+      "passiveInfoText": "The Wanderer watches. No action required."
     },
     "crocevia": {
       "name": "Crossroads",
-      "description": "Neutral / lone. You win only as the last survivor. On odd nights you hear a message and pick no targets."
+      "description": "Neutral / lone. You win only as the last survivor. On odd nights you hear a message and pick no targets.",
+      "wakePrompt": "The crossroads whispers.",
+      "passiveInfoText": "No action. Survive until you are the last one."
     },
     "invocatore": {
       "name": "Invoker",
-      "description": "Neutral. You do not enter the night queue alone: you wake only if the Master calls you, then you receive a short message."
+      "description": "Neutral. You do not enter the night queue alone: you wake only if the Master calls you, then you receive a short message.",
+      "wakePrompt": "You have been summoned.",
+      "passiveInfoText": "Listen to the Master. No target to choose."
     },
     "giudice_notte": {
       "name": "Night Arbiter",
-      "description": "Village. Each night investigate one living player. At dawn you learn the exact role — the result stays on your phone only."
+      "description": "Village. Each night investigate one living player. At dawn you learn the exact role — the result stays on your phone only.",
+      "wakePrompt": "Who do you bring before the judgement of the night?"
     },
     "mannaia": {
       "name": "Cleaver",
-      "description": "Village. On odd nights you may eliminate one living player for the Village. A wrong target will haunt the table’s trust."
+      "description": "Village. On odd nights you may eliminate one living player for the Village. A wrong target will haunt the table’s trust.",
+      "wakePrompt": "Odd nights: on whom does the cleaver fall?"
     },
     "crepuscolo": {
       "name": "Twilight",
-      "description": "Lone with two faces. By day you look like a Citizen, but you win only as last survivor. Only on night 1 you hear a message; you have no team power after that."
+      "description": "Lone with two faces. By day you look like a Citizen, but you win only as last survivor. Only on night 1 you hear a message; you have no team power after that.",
+      "wakePrompt": "Listen to the double silence.",
+      "passiveInfoText": "Remember: your public face is the village, your victory is solitary. No action to choose."
     },
     "soglia": {
       "name": "Threshold",
-      "description": "Village. You wake on even nights. Investigate one living player and learn only Village or Shadows at dawn (not the exact role)."
+      "description": "Village. You wake on even nights. Investigate one living player and learn only Village or Shadows at dawn (not the exact role).",
+      "wakePrompt": "Even nights: who crosses the threshold?"
     },
     "corvo": {
       "name": "Raven",
-      "description": "Village. Each night you receive a message: you may mentally mark a name to accuse at dawn. You do not force tribunal votes."
+      "description": "Village. Each night you receive a message: you may mentally mark a name to accuse at dawn. You do not force tribunal votes.",
+      "wakePrompt": "The raven whispers a name.",
+      "passiveInfoText": "Silently pick who you suspect. At dawn you may accuse out loud — no action on screen."
     },
     "fiamma_fredda": {
       "name": "Cold Flame",
-      "description": "Shadows. Only on night 1 may you strike one living player alone, before the pack vote. You win with the Shadows."
-    }
+      "description": "Shadows. Only on night 1 may you strike one living player alone, before the pack vote. You win with the Shadows.",
+      "wakePrompt": "First night: who do you snuff out in the dark?"
+    },
+    "effect": "Effect",
+    "effectLabel": {
+      "PROTECT": "Protects the target",
+      "KILL": "Eliminates the target",
+      "INSPECT_FACTION": "Learns the faction",
+      "INSPECT_ROLE": "Learns the exact role"
+    },
+    "effectHelp": "What happens to the chosen player at dawn. Protections apply before attacks."
   },
   "factions": {
     "VILLAGE": "Village",
@@ -357,7 +447,9 @@
     "hint": "Press and hold to reveal. Release to hide — no shoulder surfing.",
     "hold": "Hold to reveal",
     "beginNight": "Everyone ready — begin night",
-    "waitingHost": "Waiting for the Host to begin the night…"
+    "waitingHost": "Waiting for the Host to begin the night…",
+    "winsWith": "You win with: {{side}}",
+    "independent": "Lone goal"
   },
   "night": {
     "brand": "Nocturna",
@@ -368,7 +460,8 @@
     "submitted": "Action recorded. Wait for the micro-turn to end…",
     "confirm": "Confirm",
     "understood": "Got it",
-    "youSuffix": "(you)"
+    "youSuffix": "(you)",
+    "defaultPrompt": "Your turn: {{role}}. Act in silence."
   },
   "day": {
     "brand": "Nocturna",
@@ -388,7 +481,10 @@
     "endedFallback": "The night is over.",
     "alive": "alive",
     "dead": "fallen",
-    "rematch": "Rematch"
+    "rematch": "Rematch",
+    "winner": "wins",
+    "queuedListTitle": "Queued for the next match",
+    "inspectUnknown": "Unknown"
   },
   "master": {
     "eyebrow": "Master · God-View",
@@ -408,7 +504,13 @@
     "openTribunal": "Open tribunal",
     "closeVote": "Close voting",
     "offline": "offline",
-    "protected": "protected"
+    "protected": "protected",
+    "ended": "Game over",
+    "rematch": "Rematch (back to lobby)",
+    "waitingHostRematch": "Waiting for the Host to start a rematch…",
+    "noTarget": "no target",
+    "nullAction": "no action",
+    "queued": "queued"
   },
   "hostApp": {
     "eyebrow": "Host console",
@@ -425,5 +527,58 @@
     "applyRestart": "Apply & restart",
     "lanOnly": "LAN URLs only (no loopback in QR)",
     "noLan": "No LAN IP — connect Wi‑Fi or set an override."
+  },
+  "errors": {
+    "internal": "Internal server error. Try again.",
+    "invalidPayload": "Invalid request.",
+    "notAuthenticated": "You are not in a room.",
+    "invalidRoom": "Invalid room.",
+    "roomNotFound": "Room not found. Check the PIN.",
+    "invalidSession": "Session expired. Rejoin with the PIN.",
+    "playerNotFound": "Player not found.",
+    "hostOnly": "Only the Host can do that.",
+    "masterOnly": "Only the Master can do that.",
+    "permissionDenied": "Permission denied.",
+    "lobbyOnly": "Only possible in the lobby.",
+    "assistedOnly": "Only in Assisted Master mode.",
+    "invalidPreset": "Invalid preset.",
+    "notInLobby": "The game is not in the lobby.",
+    "needOneMaster": "Assisted Master mode needs exactly one Master.",
+    "rolesNotDealt": "Roles have not been dealt yet.",
+    "notNight": "It is not night.",
+    "invalidTurn": "This turn is already over.",
+    "notAwake": "You are not awake this turn.",
+    "eliminated": "You have been eliminated.",
+    "invalidTarget": "Invalid target.",
+    "tribunalClosed": "The tribunal is not accepting votes.",
+    "cannotVote": "You cannot vote.",
+    "targetNotInRunoff": "You can only vote for runoff candidates.",
+    "noAdvance": "Nothing to advance in this phase.",
+    "actionNotFound": "Action not found.",
+    "phaseNotAllowed": "That phase change is not allowed now.",
+    "notPausable": "Nothing to pause in this phase.",
+    "queued": "You are queued: you will play from the next match.",
+    "tooFewPlayers": "At least {{min}} players are needed (Master excluded).",
+    "notEnoughCards": "Not enough cards: {{seats}} roles for {{players}} players.",
+    "noShadowsInDeck": "The deck has no Shadows: add at least one role that wins with the Shadows.",
+    "shadowMajority": "Too many Shadows: they must be fewer than half of the players.",
+    "fallback": "Something went wrong."
+  },
+  "ending": {
+    "VILLAGE": "The Shadows have fallen. The Village triumphs.",
+    "IMPOSTORS": "The Shadows equal or outnumber everyone else. The night has won.",
+    "NONE": "No team survives. Draw.",
+    "independent": "Lone victory: {{names}}.",
+    "winners": "Winners"
+  },
+  "queue": {
+    "title": "You are queued",
+    "body": "This match has already started. You are waiting: you will play from the next match, when the Host starts a rematch. Until then you have no role, cannot vote and cannot be chosen.",
+    "phase": "Current phase: {{phase}}"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "body": "The interface crashed. Reload the page or reopen the room. If this keeps happening after editing the deck, update the Host to the latest build.",
+    "reload": "Reload"
   }
 }

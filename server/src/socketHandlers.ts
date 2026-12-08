@@ -1,17 +1,26 @@
 /**
  * @fileoverview Socket.io event handlers for Nocturna.
  *
- * Each handler validates authority (host / master / actor), mutates the
- * in-memory room via the FSM, then broadcasts a *per-socket* sanitised view.
- * The broadcast helper never emits a single shared GameState object.
+ * Each handler validates the payload shape and authority (host / master /
+ * actor), mutates the in-memory room via the FSM, then broadcasts a
+ * *per-socket* sanitised view. The broadcast helper never emits a single
+ * shared GameState object.
+ *
+ * Every handler runs inside {@link safeOn}: a malformed payload or a bug in
+ * one handler answers `{ ok: false }` instead of crashing the process.
  */
 
 import type { Server, Socket } from 'socket.io';
 import {
+  fail,
   sanitizeRoleDeck,
+  sanitizeSettingsPatch,
   viewForPlayer,
+  type AckError,
   type ClientToServerEvents,
+  type GameState,
   type InterServerEvents,
+  type PlayerId,
   type RoomSettings,
   type ServerToClientEvents,
   type SocketData,
@@ -23,6 +32,7 @@ import {
   joinRoom,
   lookupSession,
   markDisconnected,
+  removePlayer,
 } from './roomManager.js';
 import {
   beginFirstNight,
@@ -36,6 +46,7 @@ import {
   startGame,
   submitNightAction,
 } from './gameFsm.js';
+import { asBoolean, asLooseString, asObject, asString, oneOf } from './payload.js';
 
 export type NocturnaServer = Server<
   ClientToServerEvents,
@@ -51,19 +62,86 @@ export type NocturnaSocket = Socket<
   SocketData
 >;
 
+type Ack = (response: unknown) => void;
+type Handler = (payload: unknown, ack: Ack) => void;
+
+const INVALID = fail('invalidPayload');
+
 /**
- * Emits the correct view to every connected member of a room.
+ * Registers `handler` for `event` with error isolation: the payload is
+ * untyped until validated, a missing / non-function ack is tolerated, an
+ * ack-only emit (`emit(event, cb)`) is understood, and any throw is logged
+ * and answered with `internal` instead of escaping to the process.
  */
-export function broadcastRoomState(io: NocturnaServer, roomId: string): void {
+function safeOn(
+  socket: NocturnaSocket,
+  event: keyof ClientToServerEvents | 'disconnect',
+  handler: Handler,
+): void {
+  const raw = socket as unknown as {
+    on(name: string, listener: (...args: unknown[]) => void): void;
+  };
+  raw.on(event, (...args: unknown[]) => {
+    let payload = args[0];
+    let rawAck = args[1];
+    if (typeof payload === 'function' && rawAck === undefined) {
+      rawAck = payload;
+      payload = undefined;
+    }
+    let replied = false;
+    const ack: Ack = (response) => {
+      if (replied || typeof rawAck !== 'function') return;
+      replied = true;
+      try {
+        (rawAck as Ack)(response);
+      } catch {
+        // A throwing client ack must not affect the server.
+      }
+    };
+    try {
+      handler(payload, ack);
+    } catch (err) {
+      console.error(`[nocturna] handler "${event}" failed`, err);
+      ack(fail('internal'));
+    }
+  });
+}
+
+/**
+ * Emits the correct view to every connected member of a room, or only to
+ * `onlyPlayerIds` (plus Masters) when given.
+ */
+export function broadcastRoomState(
+  io: NocturnaServer,
+  roomId: string,
+  onlyPlayerIds?: PlayerId[],
+): void {
   const room = getRoom(roomId);
   if (!room) return;
   for (const player of room.players.values()) {
     if (!player.socketId) continue;
+    if (onlyPlayerIds && !player.isMaster && !onlyPlayerIds.includes(player.id)) {
+      continue;
+    }
     try {
       const view = viewForPlayer(room, player.id);
       io.to(player.socketId).emit('sync:state', view);
-    } catch {
-      // Skip viewers that somehow lack roster entries.
+    } catch (err) {
+      console.error(`[nocturna] view for ${player.id} failed`, err);
+    }
+  }
+}
+
+function applySettingsPatch(room: GameState, patch: Partial<RoomSettings>): void {
+  room.settings = { ...room.settings, ...patch };
+  if (room.settings.moderatorMode === 'AUTOMATED') {
+    for (const p of room.players.values()) p.isMaster = false;
+  } else {
+    // Default Master = Host if none designated.
+    const hasMaster = [...room.players.values()].some((p) => p.isMaster);
+    if (!hasMaster) {
+      const host = room.players.get(room.hostPlayerId);
+      if (host) host.isMaster = true;
     }
   }
 }
@@ -71,401 +149,292 @@ export function broadcastRoomState(io: NocturnaServer, roomId: string): void {
 export function registerSocketHandlers(io: NocturnaServer): void {
   configureFsmIO({
     broadcast: (roomId) => broadcastRoomState(io, roomId),
+    broadcastTo: (roomId, ids) => broadcastRoomState(io, roomId, ids),
     haptic: (roomId, seq, pattern) => {
       io.to(roomId).emit('night:hapticPulse', { seq, pattern });
     },
   });
 
   io.on('connection', (socket: NocturnaSocket) => {
-    socket.on('room:create', (payload, ack) => {
-      try {
-        const { room, host } = createRoom({
-          displayName: payload.displayName,
-          settings: payload.settings,
-          roleDeck: payload.roleDeck,
-        });
-        host.socketId = socket.id;
-        socket.data.playerId = host.id;
-        socket.data.roomId = room.roomId;
-        socket.data.sessionToken = host.sessionToken;
-        void socket.join(room.roomId);
-        ack?.({
-          ok: true,
-          roomId: room.roomId,
-          playerId: host.id,
-          sessionToken: host.sessionToken,
-        });
-        broadcastRoomState(io, room.roomId);
-      } catch (err) {
-        ack?.({
-          ok: false,
-          error: err instanceof Error ? err.message : 'Errore creazione stanza',
-        });
-      }
+    const attach = (roomId: string, playerId: PlayerId, sessionToken: string) => {
+      socket.data.playerId = playerId;
+      socket.data.roomId = roomId;
+      socket.data.sessionToken = sessionToken;
+      void socket.join(roomId);
+    };
+
+    safeOn(socket, 'room:create', (payload, ack) => {
+      const p = asObject(payload);
+      const displayName = asLooseString(p?.displayName, 200);
+      if (!p || displayName === null) return ack(INVALID);
+      const { room, host } = createRoom({
+        displayName,
+        settings: p.settings,
+        roleDeck: p.roleDeck,
+      });
+      host.socketId = socket.id;
+      attach(room.roomId, host.id, host.sessionToken);
+      ack({
+        ok: true,
+        roomId: room.roomId,
+        playerId: host.id,
+        sessionToken: host.sessionToken,
+      });
+      broadcastRoomState(io, room.roomId);
     });
 
-    socket.on('room:join', (payload, ack) => {
-      const result = joinRoom({
-        roomId: payload.roomId.trim(),
-        displayName: payload.displayName,
-        sessionToken: payload.sessionToken,
-      });
-      if ('error' in result) {
-        ack?.({ ok: false, error: result.error });
-        return;
+    safeOn(socket, 'room:join', (payload, ack) => {
+      const p = asObject(payload);
+      const roomId = asString(p?.roomId, 16);
+      const displayName = asLooseString(p?.displayName, 200);
+      const sessionToken =
+        p?.sessionToken === undefined || p?.sessionToken === null
+          ? undefined
+          : asString(p.sessionToken, 64);
+      if (!p || !roomId || displayName === null || sessionToken === null) {
+        return ack(INVALID);
       }
+      const result = joinRoom({ roomId, displayName, sessionToken });
+      if ('error' in result) return ack(result);
       const { room, player } = result;
       player.socketId = socket.id;
-      socket.data.playerId = player.id;
-      socket.data.roomId = room.roomId;
-      socket.data.sessionToken = player.sessionToken;
-      void socket.join(room.roomId);
-      ack?.({
+      attach(room.roomId, player.id, player.sessionToken);
+      ack({
         ok: true,
         roomId: room.roomId,
         playerId: player.id,
         sessionToken: player.sessionToken,
+        queued: !!player.isQueued,
       });
       broadcastRoomState(io, room.roomId);
     });
 
-    socket.on('session:rebind', (payload, ack) => {
-      const lookup = lookupSession(payload.sessionToken);
-      if (!lookup || lookup.roomId !== payload.roomId) {
-        ack?.({ ok: false, error: 'Sessione non valida.' });
-        return;
-      }
+    safeOn(socket, 'session:rebind', (payload, ack) => {
+      const p = asObject(payload);
+      const roomId = asString(p?.roomId, 16);
+      const sessionToken = asString(p?.sessionToken, 64);
+      if (!roomId || !sessionToken) return ack(INVALID);
+      const lookup = lookupSession(sessionToken);
+      if (!lookup || lookup.roomId !== roomId) return ack(fail('invalidSession'));
       const player = bindSocket(lookup.roomId, lookup.playerId, socket.id);
-      if (!player) {
-        ack?.({ ok: false, error: 'Giocatore non trovato.' });
-        return;
-      }
-      socket.data.playerId = player.id;
-      socket.data.roomId = lookup.roomId;
-      socket.data.sessionToken = player.sessionToken;
-      void socket.join(lookup.roomId);
-      ack?.({ ok: true });
+      if (!player) return ack(fail('playerNotFound'));
+      attach(lookup.roomId, player.id, player.sessionToken);
+      ack({ ok: true });
       broadcastRoomState(io, lookup.roomId);
     });
 
-    socket.on('lobby:updateSettings', (payload, ack) => {
+    safeOn(socket, 'lobby:updateSettings', (payload, ack) => {
+      const settings = asObject(asObject(payload)?.settings);
+      if (!settings) return ack(INVALID);
       const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      if (room.phase !== 'LOBBY') {
-        ack?.({ ok: false, error: 'Solo in lobby.' });
-        return;
-      }
-      const next: RoomSettings = {
-        ...room.settings,
-        ...payload.settings,
-        hapticPolicy:
-          payload.settings.hapticPolicy === 'UNIVERSAL_HEARTBEAT'
-            ? 'UNIVERSAL_HEARTBEAT'
-            : payload.settings.hapticPolicy === 'NONE'
-              ? 'NONE'
-              : room.settings.hapticPolicy,
-      };
-      // Coerce numeric timer fields when provided (Host UI sends seconds×1000).
-      const numericKeys = [
-        'discussionDurationMs',
-        'tribunalDurationMs',
-        'defaultNightTurnDurationMs',
-        'dawnDurationMs',
-        'ballotRevealDurationMs',
-        'assistedTimerMultiplier',
-      ] as const;
-      for (const key of numericKeys) {
-        if (payload.settings[key] !== undefined) {
-          const n = Number(payload.settings[key]);
-          if (Number.isFinite(n) && n > 0) {
-            next[key] = n;
-          }
-        }
-      }
-      if (typeof payload.settings.roomName === 'string') {
-        next.roomName = payload.settings.roomName.slice(0, 64);
-      }
-      if (typeof payload.settings.ambientAudioEnabled === 'boolean') {
-        next.ambientAudioEnabled = payload.settings.ambientAudioEnabled;
-      }
-      if (typeof payload.settings.allowLateJoin === 'boolean') {
-        next.allowLateJoin = payload.settings.allowLateJoin;
-      }
-      if (
-        payload.settings.tieBreakPolicy === 'NO_ELIMINATION' ||
-        payload.settings.tieBreakPolicy === 'RUNOFF'
-      ) {
-        next.tieBreakPolicy = payload.settings.tieBreakPolicy;
-      }
-      if (
-        payload.settings.voteVisibility === 'SECRET' ||
-        payload.settings.voteVisibility === 'PUBLIC'
-      ) {
-        next.voteVisibility = payload.settings.voteVisibility;
-      }
-      if (
-        payload.settings.moderatorMode === 'AUTOMATED' ||
-        payload.settings.moderatorMode === 'ASSISTED'
-      ) {
-        next.moderatorMode = payload.settings.moderatorMode;
-      }
-      room.settings = next;
-
-      if (next.moderatorMode === 'AUTOMATED') {
-        for (const p of room.players.values()) p.isMaster = false;
-      } else if (next.moderatorMode === 'ASSISTED') {
-        // Default Master = Host if none designated.
-        const hasMaster = [...room.players.values()].some((p) => p.isMaster);
-        if (!hasMaster) {
-          const host = room.players.get(room.hostPlayerId);
-          if (host) host.isMaster = true;
-        }
-      }
+      if ('error' in room) return ack(room);
+      if (room.phase !== 'LOBBY') return ack(fail('lobbyOnly'));
+      applySettingsPatch(room, sanitizeSettingsPatch(settings));
       broadcastRoomState(io, room.roomId);
-      ack?.({ ok: true });
+      ack({ ok: true });
     });
 
-    socket.on('lobby:updateDeck', (payload, ack) => {
+    safeOn(socket, 'lobby:updateDeck', (payload, ack) => {
+      const roleDeck = asObject(payload)?.roleDeck;
+      if (!Array.isArray(roleDeck)) return ack(INVALID);
       const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      if (room.phase !== 'LOBBY') {
-        ack?.({ ok: false, error: 'Solo in lobby.' });
-        return;
-      }
-      room.roleDeck = sanitizeRoleDeck(payload.roleDeck);
+      if ('error' in room) return ack(room);
+      if (room.phase !== 'LOBBY') return ack(fail('lobbyOnly'));
+      room.roleDeck = sanitizeRoleDeck(roleDeck);
       broadcastRoomState(io, room.roomId);
-      ack?.({ ok: true });
+      ack({ ok: true });
     });
 
-    socket.on('lobby:setMaster', (payload, ack) => {
+    safeOn(socket, 'lobby:setMaster', (payload, ack) => {
+      const p = asObject(payload);
+      if (!p) return ack(INVALID);
+      let playerId: string | null = null;
+      if (p.playerId !== null && p.playerId !== undefined) {
+        playerId = asString(p.playerId, 64);
+        if (!playerId) return ack(INVALID);
+      }
       const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      if (room.phase !== 'LOBBY') {
-        ack?.({ ok: false, error: 'Solo in lobby.' });
-        return;
-      }
-      if (room.settings.moderatorMode !== 'ASSISTED') {
-        ack?.({ ok: false, error: 'Solo in modalità ASSISTED.' });
-        return;
-      }
-      for (const p of room.players.values()) p.isMaster = false;
-      if (payload.playerId) {
-        const target = room.players.get(payload.playerId);
-        if (!target) {
-          ack?.({ ok: false, error: 'Giocatore non trovato.' });
-          return;
-        }
-        target.isMaster = true;
-      } else {
-        const host = room.players.get(room.hostPlayerId);
-        if (host) host.isMaster = true;
-      }
+      if ('error' in room) return ack(room);
+      if (room.phase !== 'LOBBY') return ack(fail('lobbyOnly'));
+      if (room.settings.moderatorMode !== 'ASSISTED') return ack(fail('assistedOnly'));
+      const target = playerId
+        ? room.players.get(playerId)
+        : room.players.get(room.hostPlayerId);
+      if (!target) return ack(fail('playerNotFound'));
+      for (const pl of room.players.values()) pl.isMaster = false;
+      target.isMaster = true;
       broadcastRoomState(io, room.roomId);
-      ack?.({ ok: true });
+      ack({ ok: true });
     });
 
-    socket.on('lobby:importPreset', (payload, ack) => {
+    safeOn(socket, 'lobby:importPreset', (payload, ack) => {
+      const preset = asObject(asObject(payload)?.preset);
+      if (!preset) return ack(INVALID);
       const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      if (room.phase !== 'LOBBY') {
-        ack?.({ ok: false, error: 'Solo in lobby.' });
-        return;
-      }
-      const preset = payload.preset;
-      if (!preset?.roles?.length) {
-        ack?.({ ok: false, error: 'Preset non valido.' });
-        return;
+      if ('error' in room) return ack(room);
+      if (room.phase !== 'LOBBY') return ack(fail('lobbyOnly'));
+      if (!Array.isArray(preset.roles) || preset.roles.length === 0) {
+        return ack(fail('invalidPreset'));
       }
       room.roleDeck = sanitizeRoleDeck(preset.roles);
-      if (preset.settings) {
-        room.settings = {
-          ...room.settings,
-          ...preset.settings,
-          hapticPolicy:
-            preset.settings.hapticPolicy === 'UNIVERSAL_HEARTBEAT'
-              ? 'UNIVERSAL_HEARTBEAT'
-              : 'NONE',
-        };
+      if (preset.settings !== undefined) {
+        applySettingsPatch(room, sanitizeSettingsPatch(preset.settings));
       }
       broadcastRoomState(io, room.roomId);
-      ack?.({ ok: true });
+      ack({ ok: true });
     });
 
-    socket.on('game:start', (_payload, ack) => {
+    safeOn(socket, 'game:start', (_payload, ack) => {
       const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      const result = startGame(room);
-      ack?.(result);
+      if ('error' in room) return ack(room);
+      ack(startGame(room));
     });
 
-    socket.on('game:beginNight', (_payload, ack) => {
-      const ctx = requireHostOrMaster(socket);
-      if ('error' in ctx) {
-        ack?.(ctx);
-        return;
-      }
-      const result = beginFirstNight(ctx);
-      ack?.(result);
+    safeOn(socket, 'game:beginNight', (_payload, ack) => {
+      const room = requireHostOrMaster(socket);
+      if ('error' in room) return ack(room);
+      ack(beginFirstNight(room));
     });
 
-    socket.on('night:submitAction', (payload, ack) => {
-      const room = requirePlayer(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
+    safeOn(socket, 'night:submitAction', (payload, ack) => {
+      const p = asObject(payload);
+      const turnId = asString(p?.turnId, 128);
+      const rawTarget = p?.targetPlayerId;
+      const targetPlayerId =
+        rawTarget === undefined || rawTarget === null ? null : asString(rawTarget, 64);
+      const confirm = p?.confirm === undefined ? undefined : asBoolean(p.confirm);
+      if (
+        !turnId ||
+        (rawTarget !== undefined && rawTarget !== null && !targetPlayerId) ||
+        confirm === null
+      ) {
+        return ack(INVALID);
       }
-      const playerId = socket.data.playerId!;
-      const result = submitNightAction(room, playerId, payload);
-      ack?.(result);
-    });
-
-    socket.on('master:forceAdvance', (_payload, ack) => {
-      const room = requireMaster(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      ack?.(masterForceAdvance(room));
-    });
-
-    socket.on('master:setPaused', (payload, ack) => {
-      const room = requireMaster(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      ack?.(masterSetPaused(room, payload.paused));
-    });
-
-    socket.on('master:cancelAction', (payload, ack) => {
-      const room = requireMaster(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      ack?.(masterCancelAction(room, payload.actionId));
-    });
-
-    socket.on('master:setPhase', (payload, ack) => {
-      const room = requireMaster(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      ack?.(masterSetPhase(room, payload.phase));
-    });
-
-    socket.on('tribunal:vote', (payload, ack) => {
-      const room = requirePlayer(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      ack?.(
-        castTribunalVote(room, socket.data.playerId!, payload.targetPlayerId),
+      const room = requireActivePlayer(socket);
+      if ('error' in room) return ack(room);
+      ack(
+        submitNightAction(room, socket.data.playerId!, {
+          turnId,
+          targetPlayerId,
+          confirm,
+        }),
       );
     });
 
-    socket.on('game:rematch', (_payload, ack) => {
-      const room = requireHost(socket);
-      if ('error' in room) {
-        ack?.(room);
-        return;
-      }
-      rematch(room);
-      ack?.({ ok: true });
+    safeOn(socket, 'master:forceAdvance', (_payload, ack) => {
+      const room = requireMaster(socket);
+      if ('error' in room) return ack(room);
+      ack(masterForceAdvance(room));
     });
 
-    socket.on('room:leave', (_payload, ack) => {
+    safeOn(socket, 'master:setPaused', (payload, ack) => {
+      const paused = asBoolean(asObject(payload)?.paused);
+      if (paused === null) return ack(INVALID);
+      const room = requireMaster(socket);
+      if ('error' in room) return ack(room);
+      ack(masterSetPaused(room, paused));
+    });
+
+    safeOn(socket, 'master:cancelAction', (payload, ack) => {
+      const actionId = asString(asObject(payload)?.actionId, 256);
+      if (!actionId) return ack(INVALID);
+      const room = requireMaster(socket);
+      if ('error' in room) return ack(room);
+      ack(masterCancelAction(room, actionId));
+    });
+
+    safeOn(socket, 'master:setPhase', (payload, ack) => {
+      const phase = oneOf(asObject(payload)?.phase, [
+        'DISCUSSION',
+        'TRIBUNAL',
+        'NIGHT',
+      ] as const);
+      if (!phase) return ack(INVALID);
+      const room = requireMaster(socket);
+      if ('error' in room) return ack(room);
+      ack(masterSetPhase(room, phase));
+    });
+
+    safeOn(socket, 'tribunal:vote', (payload, ack) => {
+      const target = asString(asObject(payload)?.targetPlayerId, 64);
+      if (!target) return ack(INVALID);
+      const room = requireActivePlayer(socket);
+      if ('error' in room) return ack(room);
+      ack(castTribunalVote(room, socket.data.playerId!, target));
+    });
+
+    safeOn(socket, 'game:rematch', (_payload, ack) => {
+      const room = requireHost(socket);
+      if ('error' in room) return ack(room);
+      rematch(room);
+      ack({ ok: true });
+    });
+
+    safeOn(socket, 'room:leave', (_payload, ack) => {
       const roomId = socket.data.roomId;
       const playerId = socket.data.playerId;
-      if (roomId && playerId) {
-        const room = getRoom(roomId);
-        if (room?.phase === 'LOBBY') {
-          const player = room.players.get(playerId);
-          if (player && !player.isHost) {
-            room.players.delete(playerId);
-          } else if (player) {
-            player.isConnected = false;
-            player.socketId = null;
-          }
-          broadcastRoomState(io, roomId);
-        } else if (room) {
-          const player = room.players.get(playerId);
-          if (player) {
-            player.isConnected = false;
-            player.socketId = null;
-          }
-          broadcastRoomState(io, roomId);
+      const room = roomId ? getRoom(roomId) : undefined;
+      const player = playerId ? room?.players.get(playerId) : undefined;
+      if (room && player) {
+        if (!player.isHost && (room.phase === 'LOBBY' || player.isQueued)) {
+          removePlayer(room, player.id);
+        } else {
+          player.isConnected = false;
+          player.socketId = null;
         }
+        broadcastRoomState(io, room.roomId);
       }
-      void socket.leave(roomId ?? '');
+      if (roomId) void socket.leave(roomId);
       socket.data = {};
-      ack?.({ ok: true });
+      ack({ ok: true });
     });
 
-    socket.on('disconnect', () => {
+    safeOn(socket, 'disconnect', () => {
       const info = markDisconnected(socket.id);
       if (info) broadcastRoomState(io, info.roomId);
     });
   });
 }
 
-function requirePlayer(
-  socket: NocturnaSocket,
-): ReturnType<typeof getRoom> extends infer R
-  ? NonNullable<R> | { error: string; ok: false }
-  : never {
+function requirePlayer(socket: NocturnaSocket): GameState | AckError {
   const roomId = socket.data.roomId;
   const playerId = socket.data.playerId;
-  if (!roomId || !playerId) {
-    return { ok: false, error: 'Non autenticato.' };
-  }
+  if (!roomId || !playerId) return fail('notAuthenticated');
   const room = getRoom(roomId);
-  if (!room || !room.players.has(playerId)) {
-    return { ok: false, error: 'Stanza non valida.' };
-  }
+  if (!room || !room.players.has(playerId)) return fail('invalidRoom');
   return room;
 }
 
-function requireHost(socket: NocturnaSocket) {
+/** A player who takes part in the running match (not queued). */
+function requireActivePlayer(socket: NocturnaSocket): GameState | AckError {
+  const room = requirePlayer(socket);
+  if ('error' in room) return room;
+  if (room.players.get(socket.data.playerId!)?.isQueued) return fail('queued');
+  return room;
+}
+
+function requireHost(socket: NocturnaSocket): GameState | AckError {
   const room = requirePlayer(socket);
   if ('error' in room) return room;
   const player = room.players.get(socket.data.playerId!);
-  if (!player?.isHost) return { ok: false as const, error: 'Solo l\'Host.' };
+  if (!player?.isHost) return fail('hostOnly');
   return room;
 }
 
-function requireMaster(socket: NocturnaSocket) {
+function requireMaster(socket: NocturnaSocket): GameState | AckError {
   const room = requirePlayer(socket);
   if ('error' in room) return room;
   const player = room.players.get(socket.data.playerId!);
   if (!player?.isMaster || room.settings.moderatorMode !== 'ASSISTED') {
-    return { ok: false as const, error: 'Solo il Master.' };
+    return fail('masterOnly');
   }
   return room;
 }
 
-function requireHostOrMaster(socket: NocturnaSocket) {
+function requireHostOrMaster(socket: NocturnaSocket): GameState | AckError {
   const room = requirePlayer(socket);
   if ('error' in room) return room;
   const player = room.players.get(socket.data.playerId!);
   if (player?.isHost || player?.isMaster) return room;
-  return { ok: false as const, error: 'Permesso negato.' };
+  return fail('permissionDenied');
 }
-

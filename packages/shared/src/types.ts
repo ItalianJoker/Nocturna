@@ -37,9 +37,17 @@ export type RoleId = string;
 export type Faction = 'VILLAGE' | 'IMPOSTORS' | 'NEUTRAL' | 'SOLO';
 
 /**
+ * The two teams that can win a match together ("Vince con").
+ * Every member of the winning team wins, alive or fallen.
+ */
+export type WinSide = 'VILLAGE' | 'IMPOSTORS';
+
+/**
  * Declarative win conditions evaluated server-side after every phase transition.
- * Custom logic for `CUSTOM_SURVIVE` simply checks that the role-holder is alive
- * when a terminal state is reached for other factions.
+ * Team roles (`ELIMINATE_ALL_IMPOSTORS` / `EQUAL_OR_GREATER_THAN_VILLAGERS`)
+ * always match their {@link WinSide}; see `roleWinSide` in `winConditions.ts`.
+ * Independent roles: `LAST_SURVIVOR` wins only as the sole survivor;
+ * `CUSTOM_SURVIVE` co-wins when alive at any terminal state.
  */
 export type WinCondition =
   | 'ELIMINATE_ALL_IMPOSTORS'
@@ -172,6 +180,13 @@ export interface RoleDefinition {
   /** Lucide icon name (resolved on the client). */
   iconName: string;
   winCondition: WinCondition;
+  /**
+   * "Vince con": team this role wins with, independent of `faction`
+   * (which only drives inspections and faction votes). When absent the team
+   * is derived from `faction` / `winCondition`; NEUTRAL / SOLO roles without
+   * it are independent.
+   */
+  winsWith?: WinSide;
   /** Number of copies seeded into the deck when the Host starts the game. */
   count: number;
   wakeSchedule: WakeSchedule;
@@ -227,9 +242,13 @@ export interface RoomSettings {
    * before auto-advance (Master can still force earlier).
    */
   assistedTimerMultiplier: number;
-  /** Allow spectators to join after ROLE_REVEAL (receive sanitised view only). */
-  allowLateJoin: boolean;
 }
+
+/**
+ * Minimum non-Master seats required to deal. Below this a single night kill
+ * decides the match before any tribunal can happen.
+ */
+export const MIN_PLAYERS = 4;
 
 /**
  * A participant in a room. Masters are excluded from the role deck and from
@@ -256,6 +275,12 @@ export interface Player {
   /** Set when an attack lands; consumed when producing dawn victims. */
   markedForDeath: boolean;
   joinedAt: number;
+  /**
+   * Joined after the deal: waits for the next match. Queued players have no
+   * role, are not alive, cannot vote or be targeted, and are excluded from
+   * win math. Cleared on rematch.
+   */
+  isQueued?: boolean;
 }
 
 /**
@@ -322,6 +347,17 @@ export interface ResolvedActionLog {
 }
 
 /**
+ * Private intel produced by an inspection. `revealed` is a fallback label;
+ * clients localise from `revealedFaction` / `revealedRoleId` when present.
+ */
+export interface InvestigationResult {
+  targetPlayerId: PlayerId;
+  revealed: string;
+  revealedFaction?: Faction | null;
+  revealedRoleId?: RoleId | null;
+}
+
+/**
  * Result of `resolveNightActions` — applied atomically onto the living board
  * before the room transitions into DAWN.
  */
@@ -331,11 +367,7 @@ export interface ResolutionResult {
   /** Players who were attacked but survived due to protection. */
   savedPlayerIds: PlayerId[];
   /** Per-actor investigation payloads to deliver privately at dawn. */
-  investigationResults: Array<{
-    actorPlayerId: PlayerId;
-    targetPlayerId: PlayerId;
-    revealed: string;
-  }>;
+  investigationResults: Array<InvestigationResult & { actorPlayerId: PlayerId }>;
   /** Human-readable audit trail (Master + end-game report). */
   logs: ResolvedActionLog[];
   /** Mutated player snapshots (protections cleared, deaths applied). */
@@ -354,10 +386,16 @@ export interface PrivatePlayerView {
   faction: Faction | null;
   colorHex: string | null;
   iconName: string | null;
+  /** Team this player wins with (null for independents / no role). */
+  winsWith: WinSide | null;
+  /** True when this player joined mid-match and waits for the next one. */
+  isQueued: boolean;
   /** Private investigation result from the previous night, if any. */
   lastInspectResult: {
     targetName: string;
     revealed: string;
+    revealedFaction?: Faction | null;
+    revealedRoleId?: RoleId | null;
   } | null;
 }
 
@@ -371,6 +409,7 @@ export interface SanitizedNightView {
   isAwake: boolean;
   currentTurn: {
     turnId: string;
+    roleId: RoleId;
     roleName: string;
     actionType: ActionType;
     wakePrompt: string;
@@ -412,6 +451,8 @@ export interface SanitizedGameState {
     isMaster: boolean;
     isConnected: boolean;
     isAlive: boolean;
+    /** Waiting for the next match (joined after the deal). */
+    isQueued: boolean;
   }>;
   you: PrivatePlayerView;
   night: SanitizedNightView | null;
@@ -442,10 +483,14 @@ export interface SanitizedGameState {
     reveal: Array<{
       playerId: PlayerId;
       displayName: string;
+      roleId: RoleId | null;
       roleName: string;
       faction: Faction;
+      winsWith: WinSide | null;
       survived: boolean;
+      isWinner: boolean;
     }>;
+    /** Italian fallback; clients localise from `winningFaction`. */
     summary: string;
   } | null;
   /** Server wall clock at emission (helps clients correct drift). */
@@ -476,6 +521,7 @@ export interface MasterGameState extends Omit<SanitizedGameState, 'you' | 'night
     isMaster: boolean;
     isConnected: boolean;
     isAlive: boolean;
+    isQueued: boolean;
     roleId: RoleId | null;
     roleName: string | null;
     faction: Faction | null;
@@ -514,10 +560,7 @@ export interface GameState {
    * Investigation results keyed by actor, delivered into that player's
    * sanitised view at dawn and cleared afterward.
    */
-  pendingInvestigations: Map<
-    PlayerId,
-    { targetPlayerId: PlayerId; revealed: string }
-  >;
+  pendingInvestigations: Map<PlayerId, InvestigationResult>;
   /** Tribunal votes: voterId → targetId | ABSTAIN. */
   tribunalVotes: Map<PlayerId, PlayerId | 'ABSTAIN'>;
   runoffCandidates: PlayerId[] | null;
@@ -557,7 +600,6 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   dawnDurationMs: 8_000,
   ballotRevealDurationMs: 5_000,
   assistedTimerMultiplier: 2,
-  allowLateJoin: false,
 };
 
 /** Default HTTP listen port for the Nocturna Host server. */

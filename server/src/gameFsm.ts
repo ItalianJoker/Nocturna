@@ -10,8 +10,12 @@
 import {
   buildNightTurnQueue,
   evaluateWinConditions,
+  fail,
   resolveNightActions,
   tallyFactionVotes,
+  type AckError,
+  type AckResult,
+  type GamePhase,
   type GameState,
   type PendingAction,
   type PlayerId,
@@ -21,7 +25,9 @@ import {
   clearRoomTimer,
   dealRoles,
   getRoom,
+  pauseRoomTimer,
   resetForRematch,
+  resumeRoomTimer,
   setRoomTimer,
 } from './roomManager.js';
 
@@ -29,9 +35,12 @@ import {
 export const HAPTIC_PATTERN = [70, 50, 70];
 
 export type BroadcastFn = (roomId: string) => void;
+/** Sends fresh views only to the listed players plus any Master. */
+export type BroadcastToFn = (roomId: string, playerIds: PlayerId[]) => void;
 export type HapticFn = (roomId: string, seq: number, pattern: number[]) => void;
 
 let broadcastAll: BroadcastFn = () => undefined;
+let broadcastTo: BroadcastToFn = () => undefined;
 let emitHaptic: HapticFn = () => undefined;
 
 /**
@@ -40,14 +49,19 @@ let emitHaptic: HapticFn = () => undefined;
  */
 export function configureFsmIO(args: {
   broadcast: BroadcastFn;
+  broadcastTo?: BroadcastToFn;
   haptic: HapticFn;
 }): void {
   broadcastAll = args.broadcast;
+  broadcastTo = args.broadcastTo ?? ((roomId) => args.broadcast(roomId));
   emitHaptic = args.haptic;
 }
 
-function aliveNonMasters(room: GameState) {
-  return [...room.players.values()].filter((p) => p.isAlive && !p.isMaster);
+/** Players who vote and count in the current match. */
+function voters(room: GameState) {
+  return [...room.players.values()].filter(
+    (p) => p.isAlive && !p.isMaster && !p.isQueued,
+  );
 }
 
 function bumpHaptic(room: GameState): void {
@@ -56,22 +70,45 @@ function bumpHaptic(room: GameState): void {
   emitHaptic(room.roomId, room.hapticPulseSeq, HAPTIC_PATTERN);
 }
 
+/** Soft timers run `duration × multiplier` in ASSISTED mode. */
+function softDuration(room: GameState, ms: number): number {
+  if (room.settings.moderatorMode !== 'ASSISTED') return ms;
+  return ms * Math.max(1, room.settings.assistedTimerMultiplier || 2);
+}
+
+/**
+ * Starts the timed segment of the current phase. `phaseEndsAt` always
+ * matches the real timer, and every new segment starts unpaused.
+ */
+function schedulePhaseTimer(
+  room: GameState,
+  ms: number,
+  phase: GamePhase,
+  onExpire: (room: GameState) => void,
+): void {
+  room.isPaused = false;
+  room.phaseEndsAt = Date.now() + ms;
+  setRoomTimer(room.roomId, ms, () => {
+    const current = getRoom(room.roomId);
+    if (!current || current.phase !== phase || current.isPaused) return;
+    onExpire(current);
+  });
+}
+
 /**
  * Host kicks off role distribution after lobby configuration.
  */
-export function startGame(room: GameState): { ok: true } | { ok: false; error: string } {
-  if (room.phase !== 'LOBBY') return { ok: false as const, error: 'La partita non è in lobby.' };
+export function startGame(room: GameState): AckResult {
+  if (room.phase !== 'LOBBY') return fail('notInLobby');
   if (room.settings.moderatorMode === 'ASSISTED') {
     const masters = [...room.players.values()].filter((p) => p.isMaster);
-    if (masters.length !== 1) {
-      return { ok: false as const, error: 'In modalità ASSISTED serve esattamente un Master.' };
-    }
+    if (masters.length !== 1) return fail('needOneMaster');
   } else {
     // AUTOMATED: nobody is Master.
     for (const p of room.players.values()) p.isMaster = false;
   }
   const deal = dealRoles(room);
-  if ('error' in deal) return deal;
+  if (!deal.ok) return deal;
   room.phase = 'ROLE_REVEAL';
   room.phaseEndsAt = null;
   broadcastAll(room.roomId);
@@ -81,12 +118,8 @@ export function startGame(room: GameState): { ok: true } | { ok: false; error: s
 /**
  * Transitions ROLE_REVEAL → first NIGHT.
  */
-export function beginFirstNight(
-  room: GameState,
-): { ok: true } | { ok: false; error: string } {
-  if (room.phase !== 'ROLE_REVEAL') {
-    return { ok: false as const, error: 'I ruoli non sono ancora stati assegnati.' };
-  }
+export function beginFirstNight(room: GameState): AckResult {
+  if (room.phase !== 'ROLE_REVEAL') return fail('rolesNotDealt');
   room.nightNumber = 1;
   room.dayNumber = 0;
   enterNight(room);
@@ -94,6 +127,7 @@ export function beginFirstNight(
 }
 
 function enterNight(room: GameState): void {
+  clearRoomTimer(room.roomId);
   room.phase = 'NIGHT';
   room.pendingActions = [];
   room.pendingInvestigations.clear();
@@ -154,25 +188,10 @@ function startCurrentNightTurn(room: GameState): void {
 
   bumpHaptic(room);
 
-  const duration =
-    turn.durationMs || room.settings.defaultNightTurnDurationMs;
-
-  if (room.settings.moderatorMode === 'AUTOMATED') {
-    room.phaseEndsAt = Date.now() + duration;
-    setRoomTimer(room.roomId, duration, () => {
-      const current = getRoom(room.roomId);
-      if (!current || current.phase !== 'NIGHT' || current.isPaused) return;
-      advanceNightTurn(current, { reason: 'timer' });
-    });
-  } else {
-    const mult = Math.max(1, room.settings.assistedTimerMultiplier || 2);
-    room.phaseEndsAt = Date.now() + duration * mult;
-    setRoomTimer(room.roomId, duration * mult, () => {
-      const current = getRoom(room.roomId);
-      if (!current || current.phase !== 'NIGHT' || current.isPaused) return;
-      advanceNightTurn(current, { reason: 'timer' });
-    });
-  }
+  const duration = turn.durationMs || room.settings.defaultNightTurnDurationMs;
+  schedulePhaseTimer(room, softDuration(room, duration), 'NIGHT', (current) =>
+    advanceNightTurn(current, { reason: 'timer' }),
+  );
 
   broadcastAll(room.roomId);
 }
@@ -265,9 +284,17 @@ export function advanceNightTurn(
   startCurrentNightTurn(room);
 }
 
+function isValidNightTarget(room: GameState, targetId: unknown): targetId is PlayerId {
+  if (typeof targetId !== 'string') return false;
+  const t = room.players.get(targetId);
+  return !!t && t.isAlive && !t.isMaster && !t.isQueued;
+}
+
 /**
  * Player action submission during a night micro-turn.
  * Does not end the turn early in AUTOMATED mode (timing-attack prevention).
+ * Only the turn's actors (and the Master) receive a refreshed view, so
+ * sleepers get no sync burst when someone taps Confirm.
  */
 export function submitNightAction(
   room: GameState,
@@ -277,23 +304,17 @@ export function submitNightAction(
     targetPlayerId?: PlayerId | null;
     confirm?: boolean;
   },
-): { ok: true } | { ok: false; error: string } {
-  if (room.phase !== 'NIGHT') return { ok: false as const, error: 'Non è notte.' };
+): AckResult {
+  if (room.phase !== 'NIGHT') return fail('notNight');
   const turn = room.nightQueue[room.currentTurnIndex];
-  if (!turn || turn.turnId !== payload.turnId) {
-    return { ok: false as const, error: 'Turno non valido.' };
-  }
-  if (!turn.actorPlayerIds.includes(playerId)) {
-    return { ok: false as const, error: 'Non sei sveglio in questo turno.' };
-  }
+  if (!turn || turn.turnId !== payload.turnId) return fail('invalidTurn');
+  if (!turn.actorPlayerIds.includes(playerId)) return fail('notAwake');
   const player = room.players.get(playerId);
-  if (!player?.isAlive) return { ok: false as const, error: 'Sei eliminato.' };
+  if (!player?.isAlive) return fail('eliminated');
 
   if (turn.actionType === 'FACTION_VOTE') {
     const target = payload.targetPlayerId;
-    if (!target || !room.players.get(target)?.isAlive) {
-      return { ok: false as const, error: 'Bersaglio non valido.' };
-    }
+    if (!isValidNightTarget(room, target)) return fail('invalidTarget');
     let stub = room.pendingActions.find(
       (a) =>
         a.nightNumber === room.nightNumber &&
@@ -320,8 +341,7 @@ export function submitNightAction(
     stub.isNullAction = false;
     stub.targetPlayerId = tallyFactionVotes(stub.factionVotes);
     stub.submittedAt = Date.now();
-    broadcastAll(room.roomId);
-    maybeEarlyAdvanceIfAssistedComplete(room, turn);
+    broadcastTo(room.roomId, turn.actorPlayerIds);
     return { ok: true };
   }
 
@@ -346,8 +366,7 @@ export function submitNightAction(
       submittedAt: Date.now(),
       isNullAction: false,
     });
-    broadcastAll(room.roomId);
-    maybeEarlyAdvanceIfAssistedComplete(room, turn);
+    broadcastTo(room.roomId, turn.actorPlayerIds);
     return { ok: true };
   }
 
@@ -355,9 +374,9 @@ export function submitNightAction(
   if (
     (turn.actionType === 'SINGLE_TARGET' ||
       turn.actionType === 'INSPECT_TARGET') &&
-    (!targetId || !room.players.get(targetId)?.isAlive)
+    !isValidNightTarget(room, targetId)
   ) {
-    return { ok: false as const, error: 'Bersaglio non valido.' };
+    return fail('invalidTarget');
   }
 
   room.pendingActions = room.pendingActions.filter(
@@ -382,22 +401,8 @@ export function submitNightAction(
     isNullAction: false,
   };
   room.pendingActions.push(action);
-  broadcastAll(room.roomId);
-  maybeEarlyAdvanceIfAssistedComplete(room, turn);
+  broadcastTo(room.roomId, turn.actorPlayerIds);
   return { ok: true };
-}
-
-/**
- * In ASSISTED mode, once every actor has submitted, the Master can still
- * force-advance; we do not auto-skip the masking window in AUTOMATED.
- * For ASSISTED we also avoid auto-advance — Master drives the stepper.
- * This helper only refreshes state.
- */
-function maybeEarlyAdvanceIfAssistedComplete(
-  _room: GameState,
-  _turn: ScheduledTurn,
-): void {
-  // Intentionally no-op: timing-attack prevention + Master control.
 }
 
 function finishNight(room: GameState): void {
@@ -416,17 +421,12 @@ function finishNight(room: GameState): void {
   room.dawnSaved = result.savedPlayerIds;
   room.actionLog.push(...result.logs);
   room.pendingInvestigations.clear();
-  for (const inv of result.investigationResults) {
-    room.pendingInvestigations.set(inv.actorPlayerId, {
-      targetPlayerId: inv.targetPlayerId,
-      revealed: inv.revealed,
-    });
+  for (const { actorPlayerId, ...inv } of result.investigationResults) {
+    room.pendingInvestigations.set(actorPlayerId, inv);
   }
 
   room.phase = 'DAWN';
   room.dayNumber = room.nightNumber;
-  const dawnMs = Math.max(1_000, room.settings.dawnDurationMs || 8_000);
-  room.phaseEndsAt = Date.now() + dawnMs;
   room.nightQueue = [];
   room.currentTurnIndex = 0;
 
@@ -439,11 +439,8 @@ function finishNight(room: GameState): void {
     return;
   }
 
-  setRoomTimer(room.roomId, dawnMs, () => {
-    const current = getRoom(room.roomId);
-    if (!current || current.phase !== 'DAWN') return;
-    enterDiscussion(current);
-  });
+  const dawnMs = Math.max(1_000, room.settings.dawnDurationMs || 8_000);
+  schedulePhaseTimer(room, softDuration(room, dawnMs), 'DAWN', enterDiscussion);
   broadcastAll(room.roomId);
 }
 
@@ -454,83 +451,80 @@ function endGame(
   clearRoomTimer(room.roomId);
   room.phase = 'ENDED';
   room.phaseEndsAt = null;
+  room.isPaused = false;
   room.winningFaction = win.winningFaction;
   room.winningPlayerIds = win.winningPlayerIds;
   broadcastAll(room.roomId);
 }
 
 export function enterDiscussion(room: GameState): void {
+  clearRoomTimer(room.roomId);
   room.phase = 'DISCUSSION';
-  room.isPaused = false;
-  const duration = room.settings.discussionDurationMs;
-  room.phaseEndsAt = Date.now() + duration;
-
-  if (room.settings.moderatorMode === 'AUTOMATED') {
-    setRoomTimer(room.roomId, duration, () => {
-      const current = getRoom(room.roomId);
-      if (!current || current.phase !== 'DISCUSSION' || current.isPaused) return;
-      enterTribunal(current);
-    });
-  } else {
-    const mult = Math.max(1, room.settings.assistedTimerMultiplier || 2);
-    setRoomTimer(room.roomId, duration * mult, () => {
-      const current = getRoom(room.roomId);
-      if (!current || current.phase !== 'DISCUSSION' || current.isPaused) return;
-      enterTribunal(current);
-    });
-  }
+  schedulePhaseTimer(
+    room,
+    softDuration(room, room.settings.discussionDurationMs),
+    'DISCUSSION',
+    enterTribunal,
+  );
   broadcastAll(room.roomId);
+}
+
+function openTribunalVoting(room: GameState): void {
+  room.phase = 'TRIBUNAL';
+  room.tribunalVotes.clear();
+  schedulePhaseTimer(
+    room,
+    softDuration(room, room.settings.tribunalDurationMs),
+    'TRIBUNAL',
+    resolveTribunal,
+  );
 }
 
 export function enterTribunal(room: GameState): void {
   clearRoomTimer(room.roomId);
-  room.phase = 'TRIBUNAL';
-  room.tribunalVotes.clear();
-  const duration = room.settings.tribunalDurationMs;
-  room.phaseEndsAt = Date.now() + duration;
-  setRoomTimer(room.roomId, duration, () => {
-    const current = getRoom(room.roomId);
-    if (!current || current.phase !== 'TRIBUNAL') return;
-    resolveTribunal(current);
-  });
+  room.runoffCandidates = null;
+  openTribunalVoting(room);
   broadcastAll(room.roomId);
 }
 
+/**
+ * Records a tribunal vote. Votes are only accepted while the TRIBUNAL is
+ * open: once the tally starts (BALLOT reveal) the ballot is frozen.
+ */
 export function castTribunalVote(
   room: GameState,
   voterId: PlayerId,
   target: PlayerId | 'ABSTAIN',
-): { ok: true } | { ok: false; error: string } {
-  if (room.phase !== 'TRIBUNAL' && room.phase !== 'BALLOT') {
-    return { ok: false as const, error: 'Il tribunale non è aperto.' };
-  }
+): AckResult {
+  if (room.phase !== 'TRIBUNAL') return fail('tribunalClosed');
   const voter = room.players.get(voterId);
-  if (!voter || !voter.isAlive || voter.isMaster) {
-    return { ok: false as const, error: 'Non puoi votare.' };
-  }
+  if (voter?.isQueued) return fail('queued');
+  if (!voter || !voter.isAlive || voter.isMaster) return fail('cannotVote');
   if (target !== 'ABSTAIN') {
     const t = room.players.get(target);
-    if (!t?.isAlive || t.isMaster) return { ok: false as const, error: 'Bersaglio non valido.' };
-    if (
-      room.runoffCandidates &&
-      !room.runoffCandidates.includes(target)
-    ) {
-      return { ok: false as const, error: 'Bersaglio fuori dal ballottaggio.' };
+    if (!t?.isAlive || t.isMaster || t.isQueued) return fail('invalidTarget');
+    if (room.runoffCandidates && !room.runoffCandidates.includes(target)) {
+      return fail('targetNotInRunoff');
     }
   }
   room.tribunalVotes.set(voterId, target);
   broadcastAll(room.roomId);
 
   // Early resolve when everyone alive has voted.
-  const voters = aliveNonMasters(room);
-  if (voters.every((p) => room.tribunalVotes.has(p.id))) {
-    clearRoomTimer(room.roomId);
+  if (voters(room).every((p) => room.tribunalVotes.has(p.id))) {
     resolveTribunal(room);
   }
   return { ok: true };
 }
 
+/**
+ * Tallies the open ballot exactly once: the phase moves to BALLOT before any
+ * other event can run, so repeated calls for the same ballot are no-ops.
+ */
 function resolveTribunal(room: GameState): void {
+  if (room.phase !== 'TRIBUNAL') return;
+  clearRoomTimer(room.roomId);
+
   const tallies = new Map<string, number>();
   for (const vote of room.tribunalVotes.values()) {
     tallies.set(vote, (tallies.get(vote) ?? 0) + 1);
@@ -549,13 +543,14 @@ function resolveTribunal(room: GameState): void {
   }
 
   room.phase = 'BALLOT';
+  room.isPaused = false;
   const ballotMs = Math.max(1_000, room.settings.ballotRevealDurationMs || 5_000);
   room.phaseEndsAt = Date.now() + ballotMs;
   broadcastAll(room.roomId);
 
   const finish = () => {
     const current = getRoom(room.roomId);
-    if (!current) return;
+    if (!current || current.phase !== 'BALLOT') return;
 
     if (leaders.length === 1 && bestCount > 0) {
       const eliminated = current.players.get(leaders[0]!);
@@ -566,15 +561,7 @@ function resolveTribunal(room: GameState): void {
         !current.runoffCandidates
       ) {
         current.runoffCandidates = leaders;
-        current.tribunalVotes.clear();
-        current.phase = 'TRIBUNAL';
-        const duration = current.settings.tribunalDurationMs;
-        current.phaseEndsAt = Date.now() + duration;
-        setRoomTimer(current.roomId, duration, () => {
-          const r = getRoom(current.roomId);
-          if (!r || r.phase !== 'TRIBUNAL') return;
-          resolveTribunal(r);
-        });
+        openTribunalVoting(current);
         broadcastAll(current.roomId);
         return;
       }
@@ -591,7 +578,6 @@ function resolveTribunal(room: GameState): void {
       return;
     }
 
-    // Next night.
     current.nightNumber += 1;
     enterNight(current);
   };
@@ -599,12 +585,13 @@ function resolveTribunal(room: GameState): void {
   setRoomTimer(room.roomId, ballotMs, finish);
 }
 
-export function masterForceAdvance(
-  room: GameState,
-): { ok: true } | { ok: false; error: string } {
-  if (room.settings.moderatorMode !== 'ASSISTED') {
-    return { ok: false as const, error: 'Solo in modalità ASSISTED.' };
-  }
+function requireAssisted(room: GameState): AckError | null {
+  return room.settings.moderatorMode === 'ASSISTED' ? null : fail('assistedOnly');
+}
+
+export function masterForceAdvance(room: GameState): AckResult {
+  const denied = requireAssisted(room);
+  if (denied) return denied;
   if (room.phase === 'NIGHT') {
     clearRoomTimer(room.roomId);
     advanceNightTurn(room, { reason: 'master' });
@@ -615,57 +602,74 @@ export function masterForceAdvance(
     return { ok: true };
   }
   if (room.phase === 'DAWN') {
-    clearRoomTimer(room.roomId);
     enterDiscussion(room);
     return { ok: true };
   }
   if (room.phase === 'TRIBUNAL') {
-    clearRoomTimer(room.roomId);
     resolveTribunal(room);
     return { ok: true };
   }
-  return { ok: false as const, error: 'Nessun avanzamento possibile in questa fase.' };
+  return fail('noAdvance');
 }
 
-export function masterSetPaused(
-  room: GameState,
-  paused: boolean,
-): { ok: true } | { ok: false; error: string } {
-  if (room.settings.moderatorMode !== 'ASSISTED') {
-    return { ok: false as const, error: 'Solo in modalità ASSISTED.' };
-  }
-  room.isPaused = paused;
+const PAUSABLE_PHASES: ReadonlySet<GamePhase> = new Set([
+  'NIGHT',
+  'DAWN',
+  'DISCUSSION',
+  'TRIBUNAL',
+]);
+
+/**
+ * Pauses or resumes the running phase timer. Resume continues with the time
+ * that was left, and `phaseEndsAt` is restored to match it.
+ */
+export function masterSetPaused(room: GameState, paused: boolean): AckResult {
+  const denied = requireAssisted(room);
+  if (denied) return denied;
+  if (!PAUSABLE_PHASES.has(room.phase)) return fail('notPausable');
+  if (paused === room.isPaused) return { ok: true };
   if (paused) {
-    clearRoomTimer(room.roomId);
+    pauseRoomTimer(room.roomId);
+    room.isPaused = true;
     room.phaseEndsAt = null;
+  } else {
+    room.isPaused = false;
+    const remaining = resumeRoomTimer(room.roomId);
+    room.phaseEndsAt = remaining === null ? null : Date.now() + remaining;
   }
   broadcastAll(room.roomId);
   return { ok: true };
 }
 
-export function masterCancelAction(
-  room: GameState,
-  actionId: string,
-): { ok: true } | { ok: false; error: string } {
-  if (room.settings.moderatorMode !== 'ASSISTED') {
-    return { ok: false as const, error: 'Solo in modalità ASSISTED.' };
-  }
+export function masterCancelAction(room: GameState, actionId: string): AckResult {
+  const denied = requireAssisted(room);
+  if (denied) return denied;
+  if (room.phase !== 'NIGHT') return fail('phaseNotAllowed');
   const before = room.pendingActions.length;
   room.pendingActions = room.pendingActions.filter((a) => a.id !== actionId);
-  if (room.pendingActions.length === before) {
-    return { ok: false as const, error: 'Azione non trovata.' };
-  }
+  if (room.pendingActions.length === before) return fail('actionNotFound');
   broadcastAll(room.roomId);
   return { ok: true };
 }
 
-export function masterSetPhase(
-  room: GameState,
-  phase: 'DISCUSSION' | 'TRIBUNAL' | 'NIGHT',
-): { ok: true } | { ok: false; error: string } {
-  if (room.settings.moderatorMode !== 'ASSISTED') {
-    return { ok: false as const, error: 'Solo in modalità ASSISTED.' };
-  }
+export type MasterPhaseTarget = 'DISCUSSION' | 'TRIBUNAL' | 'NIGHT';
+
+/**
+ * Phases each manual Master jump may start from. Anything else (e.g. NIGHT
+ * from LOBBY without a deal, or DISCUSSION mid-night) is refused so pending
+ * night actions and the deal are never skipped.
+ */
+export const MASTER_PHASE_SOURCES: Record<MasterPhaseTarget, readonly GamePhase[]> = {
+  DISCUSSION: ['DAWN'],
+  TRIBUNAL: ['DAWN', 'DISCUSSION'],
+  NIGHT: ['ROLE_REVEAL', 'DISCUSSION'],
+};
+
+export function masterSetPhase(room: GameState, phase: MasterPhaseTarget): AckResult {
+  const denied = requireAssisted(room);
+  if (denied) return denied;
+  const sources = MASTER_PHASE_SOURCES[phase];
+  if (!sources?.includes(room.phase)) return fail('phaseNotAllowed');
   if (phase === 'DISCUSSION') {
     enterDiscussion(room);
     return { ok: true };
@@ -674,15 +678,10 @@ export function masterSetPhase(
     enterTribunal(room);
     return { ok: true };
   }
-  if (phase === 'NIGHT') {
-    if (room.phase === 'ROLE_REVEAL') {
-      return beginFirstNight(room);
-    }
-    room.nightNumber += 1;
-    enterNight(room);
-    return { ok: true };
-  }
-  return { ok: false as const, error: 'Fase non supportata.' };
+  if (room.phase === 'ROLE_REVEAL') return beginFirstNight(room);
+  room.nightNumber += 1;
+  enterNight(room);
+  return { ok: true };
 }
 
 export function rematch(room: GameState): void {
